@@ -1,0 +1,59 @@
+# EduHub — Approved Decisions
+
+This file records user-approved clarifications to `BRD.md`. If the original BRD lists one of these items as open, this decision supersedes that open-item note. New decisions must be added only when the user explicitly approves them.
+
+## Repository and workflow
+
+- Current repository: `https://github.com/Tomas-123s/EduHub.git`.
+- Use readable, beginner-friendly C#; avoid advanced features and unnecessary abstractions.
+- Backend has three projects: `EduHub.Presentation`, `EduHub.Business`, and `EduHub.Data`, with dependencies flowing Presentation → Business → Data.
+- Build in small, reviewable steps. Present the complete logical ERD before physical SQL Server design. Wait for approval at each major stage.
+- Do not use EF Core; use SQL Server and ADO.NET.
+
+## Accounts
+
+- `People`: `PersonId`, `FullName`, `Phone`, optional `Email`, `CreatedAt`, `UpdatedAt`.
+- `UserAccounts`: `UserAccountId`, `PersonId`, `Username / LoginPhone`, `NormalizedEmail`, `PasswordHash`, `AccountType`, `AccountStatus`, `CreatedAt`, `UpdatedAt`, `LastLoginAt`.
+- Phone is the primary login and is unique after normalization. Email is optional and unique when present.
+- Account types are Teacher, Student, and Assistant. PlatformAdmin is a global role, not an account type.
+- Do not add unrequested personal fields.
+
+## Membership and course enrollment history
+
+- Every new join to a TeacherSpace creates a new `SpaceMembers` record. Never reactivate an old membership row or erase its history.
+- A person may have only one active membership in a TeacherSpace at a time.
+- Re-enrolling in a course creates a new `CourseEnrollments` record. Retain previous enrollment records and allow only one active enrollment for the same student/course at a time.
+
+## Course commission
+
+- PlatformAdmin configures commission per course: a percentage of original course price or a fixed amount per student.
+- A student is commission-counted only once per course over the lifetime of that course, on the student's first enrollment.
+- The first enrollment counts in that calendar month, including enrollment late in the month. Continuing enrollment and later re-enrollment do not create another commission.
+- A commission-setting change applies only to students counted for the first time after the change. Preserve the course price and commission setting used for each student's calculation.
+
+## Payment proofs and images
+
+- Every proof submission is a separate record. Never replace an older attempt.
+- Allow at most one proof pending review for a financial obligation at a time. After rejection, another proof may be submitted; preserve all attempts and review outcomes.
+- Compress images before storage and save them in SQL Server as `VARBINARY(MAX)`.
+- Delete an image seven days after acceptance or rejection, retaining payment and review metadata.
+- Apply these rules to student course payments, teacher subscription payments, annual preservation payments, and platform commission settlements.
+- V1 does not directly integrate external payment gateways. Student Online payments use Fawry or Vodafone Cash and require proof review. Offline cash is recorded by the teacher. Subscription, preservation, and commission proofs are reviewed by PlatformAdmin.
+
+## Assessments
+
+- MCQ has exactly one correct option.
+- Maximum attempts defaults to one.
+- Time limit is optional; no limit applies when unset.
+- Question and option order are not randomized by default.
+- Student file uploads are not supported in V1. Submitted answers cannot be edited.
+- Assessment availability time is optional.
+- Correct answers are not revealed automatically. A teacher may reveal them after the assessment ends and grading is complete.
+- Essays are manually graded. Mixed auto/manual assessments remain Partially Graded until essay grading is complete.
+
+## Retention, deletion, settings, and authorization
+
+- Do not automatically delete or anonymize personal data before a separate retention policy is defined.
+- TeacherSpace deletion is staged and respects annual preservation and the grace period. Retain required financial and historical records, including snapshots of relevant names, identifiers, amounts, and dates. Deleting one space must not delete another space's data.
+- Do not add a generic `SystemSettings` table in V1. Store each setting with its relevant feature.
+- In TeacherSpace authorization, role permissions are the base; individual Allow adds a permission; individual Deny overrides role and Allow. PlatformAdmin permissions are separate. Check every protected API operation on the server.

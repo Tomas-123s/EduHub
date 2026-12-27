@@ -1,202 +1,188 @@
-# تعليمات العمل على مشروع EduHub
+# EduHub — Canonical AI Agent Instructions
 
-هذه التعليمات مشتركة لكل مساعد ذكاء اصطناعي يعمل على هذا المشروع. تُقرأ مع ملف BRD الكامل، وهو المرجع الأساسي لمتطلبات EduHub، ومع القرارات الإضافية المعتمدة أدناه. لا تغيّر قاعدة عمل معتمدة بصمت.
+> **This file is the single source of truth for AI-agent working rules in this repository.**
+> Read this file before inspecting, planning, editing, or executing any project task.
+> These rules apply to ChatGPT/Codex and every other agent that opens this repository.
 
-## ما هو المشروع؟
+## 1. Mandatory reading order
 
-EduHub منصة تعليمية مشتركة متعددة المدرسين، موجهة أساسًا للتعليم المدرسي في مصر. لكل مدرس مساحة تعليمية واحدة يدير فيها طلابه ومساعديه ودوراته. يستطيع الطالب الانضمام إلى مساحات مدرسين متعددة والتسجيل في دورات مختلفة. يدير PlatformAdmin المنصة والخطط والعمولات والسجلات المالية والسنوات الأكاديمية.
+At the start of every new task or conversation:
 
-### مستخدمو النظام
+1. Read this `AGENTS.md` completely.
+2. Read [the approved decisions](docs/DECISIONS.md).
+3. Read [the project status](docs/PROJECT_STATUS.md).
+4. Read the complete approved BRD at `docs/BRD.md`.
+5. Inspect relevant existing code and files before proposing changes.
 
-- PlatformAdmin: إدارة المنصة والمدرسين والمساحات والخطط والاشتراكات والعمولات والحفظ السنوي والسنوات الأكاديمية.
-- Teacher: إدارة TeacherSpace والطلاب والمساعدين والصلاحيات والدورات والمحتوى والمدفوعات والتقييمات والمنشورات.
-- Student: الانضمام للمساحات والتسجيل في الدورات والدفع ومتابعة المحتوى والتقييمات والنتائج والمنشورات.
-- Assistant: حساب مستقل؛ صلاحياته داخل مساحة المدرس فقط حسب ما يمنحه المدرس.
+If the BRD is missing, incomplete, or marked unapproved, do not invent its contents. Work only on documentation/governance tasks that do not depend on missing requirements, and ask the user to provide or approve the BRD before starting ERD design.
 
-### نطاق الإصدار الأول V1
+## 2. Source-of-truth hierarchy
 
-- الحسابات والمصادقة والأدوار والصلاحيات، وملفات المعلم والطالب والمساعد.
-- TeacherSpaces والعضويات، والصفوف المصرية الاثنا عشر والسنوات الأكاديمية وترقية الطلاب وسجل انتقالاتهم.
-- الدورات والأقسام والدروس وفيديوهات Bunny Stream.
-- التسجيل Online وOffline، الدفع المباشر للمدرس، إثباتات الدفع ومراجعتها، والخصومات.
-- الامتحانات والواجبات بنظام تقييم موحد، مع MCQ وTrue/False ومقال وتصحيح آلي أو يدوي حسب نوع السؤال.
-- منشورات نصية للمدرس بجمهور Online أو Offline أو Both.
-- خطط واشتراكات المدرسين وحدود استخدام قابلة للضبط وتجاوزات فردية.
-- عمولات المنصة على الطلاب الجدد لكل كورس، وكشوف شهرية وإثباتات تسوية.
-- حفظ سنوي مستقل لكل TeacherSpace، وحظر المساحات وسجل أسباب الحظر والحالة.
-- ضغط الصور وإدارة الاحتفاظ بها ومهام الخلفية الموثوقة المطلوبة.
+Resolve requirements in this order:
 
-### خارج نطاق V1
+1. The user's latest explicit instruction or explicitly approved change.
+2. The latest approved BRD in `docs/BRD.md`.
+3. The latest approved decision recorded in `docs/DECISIONS.md`.
+4. Existing implementation, only when it does not conflict with the above.
 
-لا تضف محادثات داخلية، أو حصصًا مباشرة، أو حضورًا، أو شهادات، أو تقييمات عامة، أو تسويقًا بالعمولة، أو سوقًا عامًا لدورات غير مرتبطة بمساحات المدرسين، أو تحليلات متقدمة غير مطلوبة، إلا بطلب جديد صريح.
+Never revive superseded decisions. If sources conflict, identify the exact conflict and follow the higher-priority source. Do not silently reinterpret requirements.
 
-### مصدر المتطلبات
+Distinguish clearly between:
+- **Approved requirement/decision** — may be implemented.
+- **Recommendation** — must not be implemented until approved.
+- **Unresolved item** — must not be guessed; defer it unless it blocks the current task.
 
-الـBRD الكامل موجود في `docs/EduHub_BRD.md` وهو المرجع الأساسي للمتطلبات. اقرأه مع هذا الملف قبل أي تصميم أو تنفيذ. تعليمات `AGENTS.md` والقرارات الإضافية هنا تكمل الـBRD؛ إذا ظهر تعارض، لا تغيّر قرارًا معتمدًا بصمت، واطلب توضيحًا محددًا من المستخدم.
+Do not invent features, business rules, entities, tables, columns, permissions, workflows, or architectural components. Do not add speculative abstractions or target a predetermined database table count.
 
-## أسلوب العمل والتواصل
+## 3. Project technology and architecture — fixed
 
-- اشرح للمستخدم باختصار ما الذي ستعمل عليه وما الذي أنجزته.
-- استخدم لغة واضحة ومباشرة، واشرح المصطلحات التقنية عند الحاجة.
-- ابنِ المشروع بالتدريج، مرحلة وميزة وملفًا منطقيًا في كل مرة.
-- لا تنتقل إلى مرحلة رئيسية جديدة قبل أن يراجع المستخدم المرحلة الحالية ويوافق عليها.
-- لا تنشئ دفعة كبيرة من الملفات أو تنفذ المشروع كله في رد واحد.
-- لا تفترض متطلبات غير موجودة، ولا تضف جداول أو ميزات بلا غرض تجاري واضح.
-- عند وجود نقطة غير محسومة وتؤثر على العمل الحالي، اذكرها واسأل سؤالًا واحدًا محددًا. لا تعِد السؤال عن قرار حُسم هنا أو في BRD.
-- حافظ على السجلات المالية والتاريخية، ولا تشغّل أوامر مدمرة على قاعدة بيانات حقيقية.
-- لا تنفذ commit أو push أو تغييرات خارجية على GitHub إلا بتفويض صريح من المستخدم. إنشاء أو تعديل ملفات محلية لا يعني السماح برفعها.
+- Frontend: React.
+- Backend: ASP.NET Core Web API.
+- Database: Microsoft SQL Server, managed by the user through SSMS.
+- Database access: **ADO.NET only**.
+- Architecture: Three-Tier.
+- Application style: Modular Monolith.
+- Code style: simple, readable, beginner-friendly C#.
 
-## أسلوب C# المطلوب
+Project layers and dependency direction:
 
-- اكتب C# عاديًا وواضحًا يناسب طالبًا مبتدئًا أو متوسطًا.
-- استخدم ميزات ASP.NET Core وC# الضرورية فقط، واشرحها عند تقديمها.
-- تجنب الأنماط والميزات المتقدمة أو التجريدات الزائدة إذا لم تكن لها حاجة واضحة.
-- استخدم أسماء مفهومة، وطرقًا قصيرة ذات مسؤولية محددة، وتعليقات مفيدة عند الحاجة.
-- لا تضحِّ بالأمان أو صحة قواعد العمل بهدف تبسيط الكود.
+`EduHub.Presentation → EduHub.Business → EduHub.Data`
 
-## المعمارية المتفق عليها
+- **Data:** database access only; ADO.NET; parameterized SQL; no business rules.
+- **Business:** business models, validation, calculations, and business rules; calls Data.
+- **Presentation:** API, controllers, DTOs, authentication/authorization, and HTTP concerns; calls Business.
+- No circular references.
+- Data must not reference Business or Presentation.
 
-الباك إند يتكون من ثلاثة مشاريع/طبقات منفصلة:
+Strictly prohibited unless the user explicitly approves a technology change:
+- Entity Framework / EF Core, DbContext, EF migrations.
+- SQLite, LocalDB, InMemory, mock repositories, or fake persistence as a replacement for the required SQL Server database.
+- Any alternative database access technology.
 
-1. **EduHub.Presentation**: ASP.NET Core Web API، Controllers/Endpoints، DTOs، HTTP، التحقق الأولي، المصادقة والتفويض. لا يحتوي على SQL أو منطق أعمال مكرر.
-2. **EduHub.Business**: نماذج وخدمات وقواعد العمل والتحقق والحسابات وسير العمليات والتأكد من الصلاحيات. يستدعي Data.
-3. **EduHub.Data**: اتصال SQL Server وتنفيذ أوامر SQL واستعلاماته ومعاملاته وتحويل النتائج. يستخدم ADO.NET فقط، ولا يحتوي على قواعد أعمال أو HTTP.
+Do not put real credentials, passwords, API secrets, or connection strings in source control.
 
-اتجاه المراجع فقط:
+## 4. Mandatory phase gates — never skip
 
-`EduHub.Presentation → EduHub.Business → EduHub.Data → SQL Server`
+Execute the project in this exact order:
 
-طبقة Data لا تعتمد على Business أو Presentation، ولا توجد مراجع دائرية.
+### Phase 1 — Requirements and logical database design
+- Read the complete approved BRD and `docs/DECISIONS.md`.
+- Extract requirements, business rules, actors, permissions, entities, and constraints.
+- Identify real contradictions and blockers; do not repeat questions already answered in the decision log.
+- Define entities, attributes, PKs, FKs, relationships, cardinalities, optionality, and uniqueness.
+- Explain each entity and map requirements to the design.
+- Do not add speculative entities.
+- Do not target a fixed table count.
+- Present the complete Logical ERD for review.
+- **Wait for explicit user approval.**
 
-## التقنية والقيود
+### Phase 2 — Physical SQL Server design
+Only after Logical ERD approval:
+- Define SQL Server data types, nullability, keys, constraints, defaults, indexes, and delete/update behavior.
+- Protect financial and historical records.
+- Deliver schema documentation, SQL creation scripts, and verification queries.
+- Explain the effect of scripts.
+- The user runs scripts in SSMS.
+- **Never execute scripts against the user's database. Wait for explicit approval of the database design before backend work.**
 
-- الواجهة: React.
-- الخادم: ASP.NET Core Web API وC#.
-- قاعدة البيانات: Microsoft SQL Server، وإدارة السكربتات عبر SSMS.
-- الوصول للبيانات: ADO.NET فقط. لا تستخدم EF Core أو DbContext أو EF migrations أو SQLite أو InMemory persistence.
-- الفيديو: Bunny Stream. تحفظ قاعدة البيانات بيانات الفيديو ومعرفات المزوّد، لا ملفات الفيديو.
-- استخدم SQL parameterized، واتصالات/أوامر يتم التخلص منها بطريقة صحيحة، ومعاملات عند الحاجة.
-- استخدم آليات ASP.NET Core المعتمدة لتخزين كلمات المرور والتحقق منها؛ لا تنفذ hashing يدويًا ولا تخزن كلمة المرور كنص.
-- لا تضع أسرارًا أو بيانات اتصال حساسة في الواجهة أو في ملفات المصدر.
+### Phase 3 — Backend solution setup
+Create and connect:
+- `EduHub.Data`
+- `EduHub.Business`
+- `EduHub.Presentation`
 
-## الأمان وجودة البيانات
+Explain project references and structure. Do not generate the whole backend at once. Wait at the approval boundary.
 
-- تحقّق على الخادم من هوية المستخدم وصلاحياته وملكية TeacherSpace وأهلية التسجيل وحالة الدفع وحدود الخطة. إخفاء زر في الواجهة ليس تفويضًا.
-- لا تثق بمعرّف أو سعر أو خصم أو دور أو حالة دفع أو صلاحية مرسلة من React؛ أعد التحقق منها في Business والخادم.
-- استخدم استعلامات SQL ذات معاملات، ومفاتيح وقيودًا مناسبة للتصميم المعتمد. استخدم معاملات قاعدة البيانات عندما يجب أن تنجح عدة تغييرات معًا أو تفشل معًا.
-- تحقّق من محتوى الملفات المرفوعة وحجمها وبياناتها، ولا تسجل كلمات المرور أو الرموز أو أسرار الدفع أو البيانات الشخصية الحساسة في السجلات.
-- لا تكشف مفاتيح Bunny أو بيانات الدفع للمتصفح. لا تطلب حذف فيديو من Bunny قبل التحقق من حالة السجل والملكية وسياسة الاحتفاظ وآلية إعادة المحاولة.
-- استخدم background processing موثوقًا وقابلًا لإعادة المحاولة للمهام المجدولة المطلوبة في BRD، مع منع التكرار.
+### Phase 4 — Data layer
+Implement one file/task at a time. One main class per file. For every file:
+1. Explain responsibility and exact path.
+2. Provide complete code.
+3. Explain important parts in beginner-friendly language.
+4. Explain how to test it.
+5. Wait for the user's test result/approval before the next file.
+Fix errors before proceeding.
 
-## خطة المشروع ومراحل الموافقة
+### Phase 5 — Business layer
+Implement one class/file at a time, following the same explain → implement → test → wait process. Business rules belong here, not in Data or controllers.
 
-### المرحلة 1: المتطلبات وتصميم قاعدة البيانات
+### Phase 6 — API / Presentation layer
+Implement API configuration, authentication, authorization, DTOs, controllers, validation, and error handling incrementally. Check authorization server-side for every protected operation.
 
-1. قراءة BRD كاملًا واستخراج الوحدات والقواعد والتبعيات.
-2. إعداد ومراجعة **Logical ERD**: الكيانات والسمات وPK/FK والعلاقات والتعددية والقيود المنطقية.
-3. انتظار موافقة المستخدم على ERD قبل الانتقال للتصميم المادي.
-4. إعداد **Physical SQL Server Design** لكل جدول: الأعمدة والأنواع والأطوال وNULL/NOT NULL والمفاتيح والقيود والقيم الافتراضية والفهارس.
-5. انتظار موافقة المستخدم على التصميم المادي.
-6. إنشاء سكربتات قاعدة البيانات والقيود والفهارس وبيانات lookup الأولية واستعلامات التحقق.
-7. لا تشغّل السكربتات على قاعدة بيانات المستخدم الفعلية دون موافقة صريحة.
+### Phase 7 — React frontend
+Start only after relevant API contracts exist and are reviewed. Follow approved roles and workflows. Do not replace real backend behavior with fake data.
 
-لا تستهدف عدد جداول محددًا. يجب أن يكون لكل جدول غرض واضح.
+### Phase 8 — Integration and testing
+Test end-to-end workflows and security boundaries. Never claim a test passed unless it was actually run and its result observed.
 
-### المرحلة 2: هيكل الباك إند
+At every approval gate, stop and wait. Do not interpret silence as approval.
 
-بعد اعتماد قاعدة البيانات فقط: إنشاء Solution والمشاريع الثلاثة وضبط المراجع والإعدادات والاتصال الآمن بـSQL Server والمصادقة المطلوبة.
+## 5. Approved business rules that must not be contradicted
 
-### المرحلة 3: طبقة Data
+Use the complete BRD and decision log for details. These critical rules are repeated here to prevent common mistakes:
 
-تنفيذها تدريجيًا حسب الكيانات أو العمليات المرتبطة. لكل ملف: وضّح مسؤوليته وطرقه وطريقة اتصاله بقاعدة البيانات. لا تضع قواعد الأعمال هنا.
+- Each teacher owns exactly one TeacherSpace.
+- Roles are stored in a separate `Roles` catalog.
+- Global/platform roles and TeacherSpace roles are separate.
+- Students can belong to multiple TeacherSpaces.
+- A student has one current StudyYear; promotion history is retained.
+- Each course belongs to one TeacherSpace and can target multiple StudyYears.
+- A course contains sections and lessons; courses may be published before all content is complete.
+- Videos are hosted by Bunny Stream; SQL Server stores metadata/provider identifiers, not video bytes. Verify provider capabilities before promising specific renditions.
+- Each course enrollment is either Online or Offline, never both.
+- Student course payments go directly to the teacher. The platform does **not** collect student course payments and transfer a net amount to teachers.
+- Student online payment options are Fawry and Vodafone Cash with proof upload/manual teacher review; offline cash is recorded by the teacher.
+- Only confirmed course payment grants paid course access.
+- Course commission is configured per course, percentage-based or fixed per student. A student is commission-counted only on their first-ever enrollment in that course, once over the lifetime of that course. Re-enrollment does not create a second commission. Group first-time enrollments into the billing month in which they occur.
+- Teacher subscriptions, annual preservation, and course commissions are separate financial domains.
+- Exams and assignments are in V1. MCQ/True-False can be auto-graded; essays require manual grading.
+- Posts are text-only in V1 and audience visibility is enforced by the backend.
+- Plan quotas are configurable: MaxStudents, MaxVideos, MaxStorageGB, MaxCourses. NULL means unlimited. Per-teacher overrides are supported and enforced server-side.
+- A space blocked for an unpaid obligation is not deleted; independent blocking reasons must be resolved before reactivation.
+- Financial history must remain understandable after operational data deletion.
+- Do not add chat, live classes, attendance, certificates, ratings/reviews, affiliate marketing, or other excluded features unless the user explicitly changes scope.
 
-### المرحلة 4: طبقة Business
+## 6. GitHub and database safety — hard permission boundary
 
-تنفيذ الخدمات وقواعد العمل والتحقق والحسابات وسير العمليات، مع استدعاء Data وعدم تكرار المنطق في API.
+### GitHub
+Do not edit, create, delete, rename, commit, push, merge, or open PRs unless the user explicitly authorizes the specific repository action. Reading/inspection does not grant write permission.
 
-### المرحلة 5: طبقة Presentation / API
+### SQL Server
+Do not execute SQL against the user's database. Do not run destructive, schema-changing, reset, or data-modifying scripts. Provide reviewed scripts and let the user execute them in SSMS. Explicit authorization is required for any requested database action, and destructive actions require clear explanation and specific approval.
 
-تنفيذ DTOs وEndpoints والتحقق والمصادقة والتفويض وأكواد HTTP ومعالجة الأخطاء لكل وحدة.
+## 7. File-by-file collaboration rules
 
-### المرحلة 6: الواجهة
+The user is learning while building this project:
+- Never dump many files in one response.
+- Work on exactly the current task.
+- Prefer simple solutions that are easy to understand and maintain.
+- Explain errors and their causes.
+- Test before marking a task complete.
+- Do not ask the user to repeat decisions already recorded.
+- Ask only one focused question when an unresolved decision genuinely blocks the current task.
+- A generated file is not automatically a tested or completed task.
 
-تنفيذ React بعد استقرار عقود API، وحدة بعد وحدة، باستخدام API الحقيقي بدل البيانات الوهمية كتخزين دائم.
+## 8. Required progress report in every development response
 
-### المرحلة 7: التكامل والمراجعة
+End every development response with:
 
-مراجعة التكامل والصلاحيات وعزل المساحات والتسجيلات والمدفوعات والتقييمات والعمولات والاشتراكات والترقية والحفظ السنوي والفيديو.
+- **Current phase**
+- **Current task**
+- **Completed and verified**
+- **Remaining in this phase**
+- **Next task**
+- **Blocking decisions** (only if any)
 
-في كل المراحل: لا تتخطَّ موافقة المستخدم بين المراحل الرئيسية. اشرح العمل المنجز وكيف يمكن مراجعته. لا تشغّل الاختبارات أو تضفها إلا إذا طلب المستخدم الاختبار أو التحقق.
+Update `docs/PROJECT_STATUS.md` only when the user explicitly authorizes repository edits. Do not claim progress that has not happened. If starting a new conversation, reconstruct status from this file and repository evidence; never guess.
 
-## واجهة المستخدم
+## 9. Change control
 
-- الواجهة React، وتلتزم بمتطلبات BRD وبأي قرارات تصميم يعتمدها المستخدم.
-- العربية وRTL هما الافتراضيان عندما تكون واجهة عربية مطلوبة؛ لا تفترض متطلبات تصميم إضافية غير موثقة.
-- اجعل الواجهة متجاوبة ومفهومة، مع إبقاء التفويض والتحقق الفعليين على الخادم.
+When the user requests a change to an approved decision:
+1. State the old rule and the requested new rule.
+2. Identify affected BRD sections, decisions, ERD entities/relationships, database objects, code, and tests.
+3. Ask for approval if the requested change is not already explicit.
+4. After approval, update the relevant documentation before implementation.
+5. Preserve historical data and compatibility where required.
 
-## قرارات أعمال إضافية معتمدة
+## 10. First action in a fresh session
 
-هذه القرارات تكمل BRD وتُستخدم بدل أي صياغة أقدم تتعارض معها:
-
-### الحسابات
-
-- **People**: `PersonId`, `FullName`, `Phone`, `Email` اختياري، `CreatedAt`, `UpdatedAt`.
-- **UserAccounts**: `UserAccountId`, `PersonId`, `Username / LoginPhone`, `NormalizedEmail`, `PasswordHash`, `AccountType`, `AccountStatus`, `CreatedAt`, `UpdatedAt`, `LastLoginAt`.
-- الهاتف وسيلة الدخول الأساسية وفريد بعد تطبيع صيغته. البريد اختياري وفريد عند تسجيله.
-- أنواع الحسابات Teacher وStudent وAssistant. PlatformAdmin دور عام.
-- لا تضف بيانات شخصية غير مطلوبة.
-
-### العضويات والتسجيلات
-
-- كل انضمام جديد لمساحة ينشئ سجل SpaceMember جديدًا؛ لا يُعاد تفعيل سجل سابق ولا يُحذف التاريخ.
-- يسمح بسجل عضوية نشط واحد للشخص داخل المساحة.
-- كل تسجيل جديد للكورس ينشئ CourseEnrollment جديدًا ويحفظ تاريخ التسجيلات السابقة. يطبق منع التكرار على التسجيل النشط.
-
-### العمولة
-
-- إعداد العمولة خاص بكل كورس ويحدده PlatformAdmin: نسبة من السعر الأصلي أو مبلغ ثابت لكل طالب.
-- يُحتسب الطالب مرة واحدة فقط لكل كورس طوال عمر الكورس، في شهر أول تسجيل له. استمراره أو إلغاؤه وعودته لاحقًا لا ينشئ عمولة جديدة.
-- الطالب الذي ينضم في أي يوم من الشهر يُحتسب في شهر انضمامه.
-- تغيير إعداد العمولة يؤثر على الطلاب الجدد فقط. احفظ سعر الكورس وإعداد العمولة المستخدمين لكل طالب وقت احتسابه.
-- يجب أن يضمن التصميم منطقيًا عدم تكرار سجل احتساب الطالب للكورس، مع الاحتفاظ بتاريخ التسجيلات.
-
-### إثباتات الدفع والاحتفاظ بالصور
-
-- كل إثبات محاولة مستقلة؛ لا تستبدل إثباتًا سابقًا.
-- لا يسمح بأكثر من إثبات واحد قيد المراجعة للالتزام المالي نفسه في الوقت ذاته.
-- عند رفض الإثبات يمكن تقديم محاولة أخرى. تحفظ كل المحاولات ونتائجها.
-- ضغط الصور قبل التخزين، واحفظها في SQL Server باستخدام `VARBINARY(MAX)`.
-- احذف صورة الإثبات بعد 7 أيام من قبولها أو رفضها، مع إبقاء بيانات الدفع والمراجعة.
-- تطبق القواعد على إيصالات دفع الطالب واشتراك المدرس والحفظ السنوي وعمولة المنصة.
-- في V1 لا توجد بوابات دفع خارجية مربوطة مباشرة؛ تتم المدفوعات بإثبات ومراجعة. Online للطالب عبر Fawry أو Vodafone Cash، وOffline نقدًا للمدرس مع تسجيله داخل النظام.
-
-### التقييمات
-
-- MCQ له إجابة صحيحة واحدة.
-- محاولة واحدة افتراضيًا.
-- الوقت اختياري، ومن دون حد إذا لم يحدده المدرس.
-- ترتيب الأسئلة والخيارات غير عشوائي افتراضيًا.
-- لا رفع ملفات من الطالب في V1، ولا تعديل للإجابات بعد التسليم.
-- موعد الإتاحة اختياري.
-- لا تظهر الإجابات الصحيحة تلقائيًا. يمكن للمدرس كشفها بعد انتهاء التقييم واكتمال التصحيح.
-- المقالات تُصحح يدويًا. إذا جمع التقييم بين التصحيح الآلي والمقالي، تظل النتيجة Partially Graded حتى اكتمال التصحيح اليدوي.
-
-### الحذف والسجلات المالية
-
-- لا تحذف البيانات الشخصية ولا تخفِ هويتها تلقائيًا قبل تحديد سياسة مستقلة.
-- حذف TeacherSpace إجراء منظم، ويحترم الحفظ السنوي وفترة السماح قبل حذف البيانات التشغيلية.
-- تبقى السجلات المالية والتاريخية اللازمة بعد حذف المساحة، وتحفظ لقطات الأسماء والمعرّفات والمبالغ والتواريخ المهمة عند إنشاء السجل.
-- حذف مساحة لا يحذف بيانات مساحة أخرى.
-- لا تنشئ جدول SystemSettings في V1 دون حاجة وظيفية محددة؛ ضع كل إعداد في كيانه الطبيعي.
-
-### أولوية صلاحيات TeacherSpace
-
-1. صلاحيات الدور داخل المساحة هي الأساس.
-2. Allow فردي يضيف صلاحية.
-3. Deny فردي يتغلب على أي سماح أو صلاحية من الدور.
-4. صلاحيات PlatformAdmin مستقلة عن صلاحيات TeacherSpace.
-5. كل عملية API تتحقق من الصلاحية على الخادم.
-
-## اعتماد المستودع
-
-المستودع الحالي الذي حدده المستخدم هو `https://github.com/Tomas-123s/EduHub.git`. المستودع القديم غير مستخدم. لا تنفذ push أو commit أو تعديلًا بعيدًا من دون طلب صريح.
+Read this file, `docs/DECISIONS.md`, `docs/PROJECT_STATUS.md`, and the approved BRD. Report the current phase and next authorized task. Do not jump directly into coding.
