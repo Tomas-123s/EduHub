@@ -80,6 +80,65 @@ public class UserAccount
     }
 
     /// <summary>
+    /// Returns one account by UserAccountId, or null when no row exists.
+    /// </summary>
+    public static UserAccount? GetById(DatabaseConnectionFactory connectionFactory, long userAccountId)
+    {
+        const string sql = @"
+            SELECT UserAccountId, PersonId, LoginPhone, NormalizedEmail, PasswordHash,
+                   AccountType, AccountStatus, CreatedAt, UpdatedAt, LastLoginAt
+            FROM dbo.UserAccounts
+            WHERE UserAccountId = @UserAccountId;";
+
+        using SqlConnection connection = connectionFactory.CreateConnection();
+        connection.Open();
+
+        using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@UserAccountId", SqlDbType.BigInt).Value = userAccountId;
+
+        using SqlDataReader reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        return MapUserAccount(reader);
+    }
+
+    /// <summary>
+    /// Returns one account by normalized email, or null when no row exists.
+    /// </summary>
+    public static UserAccount? GetByNormalizedEmail(
+        DatabaseConnectionFactory connectionFactory,
+        string normalizedEmail)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedEmail))
+        {
+            throw new ArgumentException("Normalized email is required.", nameof(normalizedEmail));
+        }
+
+        const string sql = @"
+            SELECT UserAccountId, PersonId, LoginPhone, NormalizedEmail, PasswordHash,
+                   AccountType, AccountStatus, CreatedAt, UpdatedAt, LastLoginAt
+            FROM dbo.UserAccounts
+            WHERE NormalizedEmail = @NormalizedEmail;";
+
+        using SqlConnection connection = connectionFactory.CreateConnection();
+        connection.Open();
+
+        using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@NormalizedEmail", SqlDbType.NVarChar, 320).Value = normalizedEmail;
+
+        using SqlDataReader reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        return MapUserAccount(reader);
+    }
+
+    /// <summary>
     /// Returns one account by login phone, or null when no row exists.
     /// </summary>
     public static UserAccount? GetByLoginPhone(DatabaseConnectionFactory connectionFactory, string loginPhone)
@@ -152,6 +211,64 @@ public class UserAccount
         connection.Open();
 
         using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@UserAccountId", SqlDbType.BigInt).Value = userAccountId;
+
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>
+    /// Updates the account status. Returns true when a row was updated.
+    /// </summary>
+    public static bool UpdateStatus(
+        DatabaseConnectionFactory connectionFactory,
+        long userAccountId,
+        string accountStatus)
+    {
+        if (string.IsNullOrWhiteSpace(accountStatus))
+        {
+            throw new ArgumentException("Account status is required.", nameof(accountStatus));
+        }
+
+        const string sql = @"
+            UPDATE dbo.UserAccounts
+            SET AccountStatus = @AccountStatus,
+                UpdatedAt = SYSUTCDATETIME()
+            WHERE UserAccountId = @UserAccountId;";
+
+        using SqlConnection connection = connectionFactory.CreateConnection();
+        connection.Open();
+
+        using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@AccountStatus", SqlDbType.NVarChar, 20).Value = accountStatus;
+        command.Parameters.Add("@UserAccountId", SqlDbType.BigInt).Value = userAccountId;
+
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>
+    /// Updates the stored password hash. Returns true when a row was updated.
+    /// </summary>
+    public static bool UpdatePasswordHash(
+        DatabaseConnectionFactory connectionFactory,
+        long userAccountId,
+        string passwordHash)
+    {
+        if (string.IsNullOrWhiteSpace(passwordHash))
+        {
+            throw new ArgumentException("Password hash is required.", nameof(passwordHash));
+        }
+
+        const string sql = @"
+            UPDATE dbo.UserAccounts
+            SET PasswordHash = @PasswordHash,
+                UpdatedAt = SYSUTCDATETIME()
+            WHERE UserAccountId = @UserAccountId;";
+
+        using SqlConnection connection = connectionFactory.CreateConnection();
+        connection.Open();
+
+        using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 500).Value = passwordHash;
         command.Parameters.Add("@UserAccountId", SqlDbType.BigInt).Value = userAccountId;
 
         return command.ExecuteNonQuery() > 0;
