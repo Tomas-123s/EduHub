@@ -84,60 +84,87 @@ public class AccountService
                 nameof(studentStudyYearId));
         }
 
-        if (await UserAccount.GetByLoginPhoneAsync(connectionFactory, cleanPhone, cancellationToken: cancellationToken) is not null)
+        try
         {
-            throw new InvalidOperationException("An account with this login phone already exists.");
+            await using DatabaseTransaction transaction =
+                await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+
+            if (await UserAccount.GetByLoginPhoneAsync(transaction, cleanPhone, cancellationToken: cancellationToken) is not null)
+            {
+                throw new InvalidOperationException("An account with this login phone already exists.");
+            }
+
+            if (normalizedEmail is not null &&
+                await UserAccount.GetByNormalizedEmailAsync(transaction, normalizedEmail, cancellationToken: cancellationToken) is not null)
+            {
+                throw new InvalidOperationException("An account with this email already exists.");
+            }
+
+            long personId = await Person.InsertAsync(
+                transaction,
+                cleanFullName,
+                cleanPhone,
+                normalizedEmail,
+                cancellationToken: cancellationToken);
+
+            PasswordService passwordService = _passwordService;
+            UserAccount accountForHash = new UserAccount
+            {
+                PersonId = personId,
+                LoginPhone = cleanPhone,
+                NormalizedEmail = normalizedEmail,
+                AccountType = cleanAccountType
+            };
+
+            string passwordHash = passwordService.HashPassword(accountForHash, password);
+            long userAccountId = await UserAccount.InsertAsync(
+                transaction,
+                personId,
+                cleanPhone,
+                normalizedEmail,
+                passwordHash,
+                cleanAccountType,
+                cancellationToken: cancellationToken);
+
+            bool profileCreated = cleanAccountType switch
+            {
+                "Teacher" => await TeacherProfile.InsertAsync(
+                    transaction,
+                    new TeacherProfile { PersonId = personId },
+                    cancellationToken: cancellationToken),
+                "Assistant" => await AssistantProfile.InsertAsync(
+                    transaction,
+                    new AssistantProfile { PersonId = personId },
+                    cancellationToken: cancellationToken),
+                "Student" => await StudentProfile.InsertAsync(
+                    transaction,
+                    new StudentProfile
+                    {
+                        PersonId = personId,
+                        CurrentStudyYearId = studentStudyYearId!.Value
+                    },
+                    cancellationToken: cancellationToken),
+                _ => false
+            };
+
+            if (!profileCreated)
+            {
+                throw new InvalidOperationException("The account profile could not be created.");
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+
+            accountForHash.UserAccountId = userAccountId;
+            accountForHash.PasswordHash = passwordHash;
+            accountForHash.AccountStatus = "Active";
+            return accountForHash;
         }
-
-        if (normalizedEmail is not null &&
-            await UserAccount.GetByNormalizedEmailAsync(connectionFactory, normalizedEmail, cancellationToken: cancellationToken) is not null)
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
         {
-            throw new InvalidOperationException("An account with this email already exists.");
+            throw new InvalidOperationException(
+                "An account with this phone number or email already exists.",
+                exception);
         }
-
-        long personId = await Person.InsertAsync(connectionFactory, cleanFullName, cleanPhone, normalizedEmail, cancellationToken: cancellationToken);
-
-        PasswordService passwordService = _passwordService;
-        UserAccount accountForHash = new UserAccount
-        {
-            PersonId = personId,
-            LoginPhone = cleanPhone,
-            NormalizedEmail = normalizedEmail,
-            AccountType = cleanAccountType
-        };
-
-        string passwordHash = passwordService.HashPassword(accountForHash, password);
-        long userAccountId = await UserAccount.InsertAsync(
-            connectionFactory,
-            personId,
-            cleanPhone,
-            normalizedEmail,
-            passwordHash,
-            cleanAccountType, cancellationToken: cancellationToken);
-
-        bool profileCreated = cleanAccountType switch
-        {
-            "Teacher" => await TeacherProfile.InsertAsync(connectionFactory, new TeacherProfile { PersonId = personId }, cancellationToken: cancellationToken),
-            "Assistant" => await AssistantProfile.InsertAsync(connectionFactory, new AssistantProfile { PersonId = personId }, cancellationToken: cancellationToken),
-            "Student" => await StudentProfile.InsertAsync(
-                connectionFactory,
-                new StudentProfile
-                {
-                    PersonId = personId,
-                    CurrentStudyYearId = studentStudyYearId!.Value
-                }, cancellationToken: cancellationToken),
-            _ => false
-        };
-
-        if (!profileCreated)
-        {
-            throw new InvalidOperationException("The account profile could not be created.");
-        }
-
-        accountForHash.UserAccountId = userAccountId;
-        accountForHash.PasswordHash = passwordHash;
-        accountForHash.AccountStatus = "Active";
-        return accountForHash;
     }
 
     public async Task<UserAccount?> GetAccountByPersonIdAsync(DatabaseConnectionFactory connectionFactory, long personId, CancellationToken cancellationToken = default)

@@ -213,6 +213,28 @@ public class AssessmentService
             .ToList();
     }
 
+    /// <summary>
+    /// Returns one page of assessments in a course.
+    /// </summary>
+    public async Task<PagedResult<Assessment>> GetPageByCourseAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        (int offset, int validatedPageSize) = InputValidator.ValidatePage(pageNumber, pageSize);
+        (List<Assessment> items, int totalCount) = await Assessment.GetPageByCourseIdAsync(
+            connectionFactory,
+            courseId,
+            offset,
+            validatedPageSize,
+            cancellationToken);
+
+        return new PagedResult<Assessment>(items, pageNumber, validatedPageSize, totalCount);
+    }
+
     private static string ValidateTitle(string? title)
     {
         string clean = title?.Trim() ?? string.Empty;

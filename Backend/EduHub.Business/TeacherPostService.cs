@@ -198,6 +198,35 @@ public class TeacherPostService
             .ToList();
     }
 
+    /// <summary>
+    /// Returns one page of posts in a TeacherSpace for management by its owner.
+    /// </summary>
+    public async Task<PagedResult<TeacherPost>> GetPageForOwnerAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        long ownerPersonId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, teacherSpaceId, ownerPersonId, cancellationToken: cancellationToken))
+        {
+            throw new UnauthorizedAccessException("Only the TeacherSpace owner can view all posts.");
+        }
+
+        (int offset, int validatedPageSize) = InputValidator.ValidatePage(pageNumber, pageSize);
+        (List<TeacherPost> items, int totalCount) = await TeacherPost.GetPageByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            offset,
+            validatedPageSize,
+            cancellationToken);
+
+        return new PagedResult<TeacherPost>(items, pageNumber, validatedPageSize, totalCount);
+    }
+
     private static string ValidateContent(string? content)
     {
         string clean = content?.Trim() ?? string.Empty;
