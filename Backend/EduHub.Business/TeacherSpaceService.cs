@@ -71,6 +71,47 @@ public class TeacherSpaceService
         return await TeacherSpace.GetByOwnerPersonIdAsync(connectionFactory, ownerPersonId, cancellationToken: cancellationToken);
     }
 
+    public async Task<List<TeacherSpaceSummary>> BrowseActiveAsync(
+        DatabaseConnectionFactory connectionFactory,
+        string? search,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        return await TeacherSpace.BrowseActiveAsync(connectionFactory, search, cancellationToken);
+    }
+
+    public async Task<bool> UpdateTeacherImageAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        byte[] imageData,
+        string imageContentType,
+        string originalFileName,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+
+        ProcessedReceiptImage processed = ReceiptImageProcessor.Process(
+            imageData,
+            imageContentType,
+            originalFileName);
+
+        return await TeacherSpace.UpdateTeacherImageAsync(
+            connectionFactory,
+            teacherSpaceId,
+            processed.ImageData,
+            processed.ImageContentType,
+            cancellationToken);
+    }
+
+    public async Task<(byte[] Data, string ContentType)?> GetTeacherImageAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        return await TeacherSpace.GetTeacherImageAsync(connectionFactory, teacherSpaceId, cancellationToken);
+    }
+
     public async Task<List<TeacherSpace>> GetAllAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);

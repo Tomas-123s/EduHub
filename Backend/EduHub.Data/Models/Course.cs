@@ -351,6 +351,7 @@ public class Course
         bool publishedOnly,
         int offset,
         int pageSize,
+        byte? studyYearId = null,
         CancellationToken cancellationToken = default)
     {
         if (offset < 0)
@@ -365,14 +366,26 @@ public class Course
 
         const string countSql = @"
             SELECT COUNT(*)
-            FROM dbo.Courses
-                WHERE TeacherSpaceId = @TeacherSpaceId AND IsDeleted = 0 AND (@PublishedOnly = 0 OR IsPublished = 1);";
+            FROM dbo.Courses c
+            WHERE c.TeacherSpaceId = @TeacherSpaceId
+              AND c.IsDeleted = 0
+              AND (@PublishedOnly = 0 OR c.IsPublished = 1)
+              AND (@StudyYearId IS NULL OR EXISTS (
+                    SELECT 1 FROM dbo.CourseStudyYears csy
+                    WHERE csy.CourseId = c.CourseId AND csy.StudyYearId = @StudyYearId
+              ));";
 
         const string pageSql = @"
-            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt
-            FROM dbo.Courses
-            WHERE TeacherSpaceId = @TeacherSpaceId AND IsDeleted = 0 AND (@PublishedOnly = 0 OR IsPublished = 1)
-            ORDER BY CourseId
+            SELECT c.CourseId, c.TeacherSpaceId, c.Title, c.Description, c.OriginalPrice, c.IsPublished, c.CreatedAt, c.UpdatedAt, c.IsDeleted, c.DeletedAt
+            FROM dbo.Courses c
+            WHERE c.TeacherSpaceId = @TeacherSpaceId
+              AND c.IsDeleted = 0
+              AND (@PublishedOnly = 0 OR c.IsPublished = 1)
+              AND (@StudyYearId IS NULL OR EXISTS (
+                    SELECT 1 FROM dbo.CourseStudyYears csy
+                    WHERE csy.CourseId = c.CourseId AND csy.StudyYearId = @StudyYearId
+              ))
+            ORDER BY c.CourseId
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
@@ -383,6 +396,7 @@ public class Course
         {
             AddParameter(countCommand, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
             AddParameter(countCommand, "@PublishedOnly", SqlDbType.Bit, publishedOnly);
+            AddParameter(countCommand, "@StudyYearId", SqlDbType.TinyInt, studyYearId);
             object? countResult = await countCommand.ExecuteScalarAsync(cancellationToken);
             totalCount = countResult is null || countResult == DBNull.Value ? 0 : Convert.ToInt32(countResult);
         }
@@ -390,10 +404,11 @@ public class Course
         List<Course> items = new List<Course>();
         await using (SqlCommand command = new SqlCommand(pageSql, connection))
         {
-        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
-        AddParameter(command, "@PublishedOnly", SqlDbType.Bit, publishedOnly);
-        AddParameter(command, "@Offset", SqlDbType.Int, offset);
-        AddParameter(command, "@PageSize", SqlDbType.Int, pageSize);
+            AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+            AddParameter(command, "@PublishedOnly", SqlDbType.Bit, publishedOnly);
+            AddParameter(command, "@StudyYearId", SqlDbType.TinyInt, studyYearId);
+            AddParameter(command, "@Offset", SqlDbType.Int, offset);
+            AddParameter(command, "@PageSize", SqlDbType.Int, pageSize);
             await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {

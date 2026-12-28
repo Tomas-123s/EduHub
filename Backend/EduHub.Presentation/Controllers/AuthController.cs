@@ -18,6 +18,9 @@ public class AuthController : ControllerBase
     private readonly AuthenticationService _authenticationService;
     private readonly RoleManagementService _roleManagementService;
     private readonly RefreshTokenService _refreshTokenService;
+    private readonly EmailVerificationService _emailVerificationService;
+    private readonly SmtpEmailSender _emailSender;
+    private readonly PasswordService _passwordService;
     private readonly JwtTokenService _jwtTokenService;
     private readonly JwtSettings _jwtSettings;
     private readonly ApiAccessHelper _accessHelper;
@@ -28,6 +31,9 @@ public class AuthController : ControllerBase
         AuthenticationService authenticationService,
         RoleManagementService roleManagementService,
         RefreshTokenService refreshTokenService,
+        EmailVerificationService emailVerificationService,
+        SmtpEmailSender emailSender,
+        PasswordService passwordService,
         JwtTokenService jwtTokenService,
         IOptions<JwtSettings> jwtOptions,
         ApiAccessHelper accessHelper)
@@ -37,6 +43,9 @@ public class AuthController : ControllerBase
         _authenticationService = authenticationService;
         _roleManagementService = roleManagementService;
         _refreshTokenService = refreshTokenService;
+        _emailVerificationService = emailVerificationService;
+        _emailSender = emailSender;
+        _passwordService = passwordService;
         _jwtTokenService = jwtTokenService;
         _jwtSettings = jwtOptions.Value;
         _accessHelper = accessHelper;
@@ -44,19 +53,102 @@ public class AuthController : ControllerBase
 
     [HttpPost("register")]
     [AllowAnonymous]
-    public async Task<ActionResult<AuthResponse>> Register(
+    public async Task<ActionResult<RegisterResponse>> Register(
         [FromBody] RegisterRequest request,
         CancellationToken cancellationToken)
     {
+        if (!string.Equals(request.AccountType?.Trim(), "Student", StringComparison.Ordinal))
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new { error = "Public registration is restricted to Student accounts only." });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Email))
+        {
+            return BadRequest(new { error = "Email is required to verify your account." });
+        }
+
         UserAccount account = await _accountService.RegisterAsync(
             _connectionFactory,
             request.FullName,
             request.Phone,
             request.Email,
             request.Password,
-            request.AccountType,
+            "Student",
             request.StudentStudyYearId,
             cancellationToken);
+
+        // Keep the account Pending until the user verifies their email OTP.
+        await _accountService.ChangeStatusAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            "Pending",
+            cancellationToken);
+
+        string normalizedEmail = account.NormalizedEmail!;
+        string code = await _emailVerificationService.CreateCodeAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            EmailVerificationService.PurposeEmailVerification,
+            expiryMinutes: 10,
+            cancellationToken);
+
+        await _emailSender.SendAsync(
+            normalizedEmail,
+            "كود تفعيل حسابك في EduHub",
+            $"مرحبًا بك في EduHub!\n\nكود تفعيل حسابك هو: {code}\n\nالكود صالح لمدة 10 دقائق.",
+            cancellationToken);
+
+        return StatusCode(
+            StatusCodes.Status201Created,
+            new RegisterResponse(
+                "تم إرسال كود التحقق إلى بريدك الإلكتروني.",
+                normalizedEmail,
+                RequiresEmailVerification: true));
+    }
+
+    [HttpPost("verify-email")]
+    [AllowAnonymous]
+    public async Task<ActionResult<AuthResponse>> VerifyEmail(
+        [FromBody] VerifyEmailRequest request,
+        CancellationToken cancellationToken)
+    {
+        string normalizedEmail = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (normalizedEmail.Length == 0)
+        {
+            return BadRequest(new { error = "Email is required." });
+        }
+
+        UserAccount? account = await UserAccount.GetByNormalizedEmailAsync(
+            _connectionFactory,
+            normalizedEmail,
+            cancellationToken);
+
+        if (account is null || account.AccountStatus != "Pending")
+        {
+            return BadRequest(new { error = "Invalid or expired verification code." });
+        }
+
+        bool valid = await _emailVerificationService.VerifyAndConsumeAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            EmailVerificationService.PurposeEmailVerification,
+            request.Code,
+            cancellationToken);
+
+        if (!valid)
+        {
+            return BadRequest(new { error = "Invalid or expired verification code." });
+        }
+
+        await _accountService.ChangeStatusAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            "Active",
+            cancellationToken);
+
+        account.AccountStatus = "Active";
 
         List<Role> globalRoles = await _roleManagementService.GetGlobalRolesForAccountAsync(
             _connectionFactory,
@@ -70,15 +162,151 @@ public class AuthController : ControllerBase
             _jwtSettings.RefreshTokenExpiryDays,
             cancellationToken);
 
-        return StatusCode(
-            StatusCodes.Status201Created,
-            new AuthResponse(
-                accessToken,
-                accessExpiresAtUtc,
-                refreshToken,
-                refreshExpiresAtUtc,
-                ToAccountResponse(account),
-                globalRoles.Select(r => r.Name).ToList()));
+        return Ok(new AuthResponse(
+            accessToken,
+            accessExpiresAtUtc,
+            refreshToken,
+            refreshExpiresAtUtc,
+            ToAccountResponse(account),
+            globalRoles.Select(r => r.Name).ToList()));
+    }
+
+    [HttpPost("resend-verification")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ResendVerification(
+        [FromBody] ResendVerificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        string normalizedEmail = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (normalizedEmail.Length > 0)
+        {
+            UserAccount? account = await UserAccount.GetByNormalizedEmailAsync(
+                _connectionFactory,
+                normalizedEmail,
+                cancellationToken);
+
+            if (account is not null && account.AccountStatus == "Pending")
+            {
+                string code = await _emailVerificationService.CreateCodeAsync(
+                    _connectionFactory,
+                    account.UserAccountId,
+                    EmailVerificationService.PurposeEmailVerification,
+                    expiryMinutes: 10,
+                    cancellationToken);
+
+                await _emailSender.SendAsync(
+                    normalizedEmail,
+                    "إعادة إرسال كود تفعيل حسابك في EduHub",
+                    $"كود تفعيل حسابك الجديد هو: {code}\n\nالكود صالح لمدة 10 دقائق.",
+                    cancellationToken);
+            }
+        }
+
+        return Ok(new { message = "إذا كان البريد مسجلاً وبانتظار التفعيل فسيصلك كود جديد." });
+    }
+
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        string normalizedEmail = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (normalizedEmail.Length > 0)
+        {
+            UserAccount? account = await UserAccount.GetByNormalizedEmailAsync(
+                _connectionFactory,
+                normalizedEmail,
+                cancellationToken);
+
+            if (account is not null && account.AccountStatus == "Active")
+            {
+                string code = await _emailVerificationService.CreateCodeAsync(
+                    _connectionFactory,
+                    account.UserAccountId,
+                    EmailVerificationService.PurposePasswordReset,
+                    expiryMinutes: 10,
+                    cancellationToken);
+
+                await _emailSender.SendAsync(
+                    normalizedEmail,
+                    "كود إعادة تعيين كلمة المرور — EduHub",
+                    $"تلقينا طلبًا لإعادة تعيين كلمة المرور.\n\nكود التحقق هو: {code}\n\nالكود صالح لمدة 10 دقائق. إذا لم تطلب ذلك تجاهل الرسالة.",
+                    cancellationToken);
+            }
+        }
+
+        return Ok(new { message = "إذا كان البريد الإلكتروني مسجلاً فسيصلك كود إعادة التعيين." });
+    }
+
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ResetPassword(
+        [FromBody] ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(request.NewPassword))
+        {
+            return BadRequest(new { error = "New password is required." });
+        }
+
+        string normalizedEmail = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (normalizedEmail.Length == 0)
+        {
+            return BadRequest(new { error = "Email is required." });
+        }
+
+        UserAccount? account = await UserAccount.GetByNormalizedEmailAsync(
+            _connectionFactory,
+            normalizedEmail,
+            cancellationToken);
+
+        if (account is null || account.AccountStatus != "Active")
+        {
+            return BadRequest(new { error = "Invalid or expired reset code." });
+        }
+
+        bool valid = await _emailVerificationService.VerifyAndConsumeAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            EmailVerificationService.PurposePasswordReset,
+            request.Code,
+            cancellationToken);
+
+        if (!valid)
+        {
+            return BadRequest(new { error = "Invalid or expired reset code." });
+        }
+
+        string newHash = _passwordService.HashPassword(account, request.NewPassword);
+        await UserAccount.UpdatePasswordHashAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            newHash,
+            cancellationToken);
+
+        return Ok(new { message = "تم تغيير كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن." });
+    }
+
+    [HttpPost("admin/teachers")]
+    [Authorize]
+    public async Task<ActionResult<AccountResponse>> CreateTeacherAccount(
+        [FromBody] CreateTeacherAccountRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+
+        UserAccount account = await _accountService.RegisterAsync(
+            _connectionFactory,
+            request.FullName,
+            request.Phone,
+            request.Email,
+            request.Password,
+            "Teacher",
+            studentStudyYearId: null,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, ToAccountResponse(account));
     }
 
     [HttpPost("login")]

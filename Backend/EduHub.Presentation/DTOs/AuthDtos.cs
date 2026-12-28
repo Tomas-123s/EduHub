@@ -8,6 +8,12 @@ public record RegisterRequest(
     string AccountType,
     byte? StudentStudyYearId = null);
 
+public record CreateTeacherAccountRequest(
+    string FullName,
+    string Phone,
+    string? Email,
+    string Password);
+
 public record LoginRequest(string Phone, string Password);
 
 public record AuthResponse(
@@ -17,6 +23,19 @@ public record AuthResponse(
     DateTime RefreshTokenExpiresAtUtc,
     AccountResponse Account,
     List<string> GlobalRoles);
+
+public record RegisterResponse(
+    string Message,
+    string Email,
+    bool RequiresEmailVerification);
+
+public record VerifyEmailRequest(string Email, string Code);
+
+public record ResendVerificationRequest(string Email);
+
+public record ForgotPasswordRequest(string Email);
+
+public record ResetPasswordRequest(string Email, string Code, string NewPassword);
 
 public record RefreshTokenRequest(string RefreshToken);
 

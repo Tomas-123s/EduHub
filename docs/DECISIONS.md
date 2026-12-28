@@ -76,3 +76,15 @@ This file records user-approved clarifications to `BRD.md`. If the original BRD 
 - Language and direction: **Arabic (`RTL`, `dir="rtl"`, `lang="ar"`)** with Cairo font.
 - Visual identity: light theme with blue/teal palette and custom `EduHub` SVG logo (`Frontend/public/eduhub-logo.svg`).
 - Frontend calls the real ASP.NET Core API (with automatic refresh on `401`) and never uses fake data or stores secrets.
+
+## Account creation restriction (approved update)
+
+- Public registration (`POST /api/auth/register`) is restricted to **Student** accounts only. Attempts to self-register as `Teacher` or `Assistant` must be rejected by the backend (`403 Forbidden`).
+- **Teacher** accounts may only be created by **PlatformAdmin** (`POST /api/auth/admin/teachers`).
+- **Assistant** accounts may only be created by the **TeacherSpace owner** (or **PlatformAdmin**) via `POST /api/teacher-spaces/{teacherSpaceId}/members/assistant`, which creates the account and immediately links it to that space with the `Assistant` role (no default permissions).
+
+## Email verification and password reset (approved update)
+
+- Email is **required** for public Student registration (`POST /api/auth/register`). Accounts start as `Pending` until verified.
+- A 6-digit OTP code (SHA-256 hashed in `dbo.EmailVerificationCodes`, 10-minute expiry, max 5 attempts) is sent for both **Email Verification** (`POST /api/auth/verify-email`, `POST /api/auth/resend-verification`) and **Password Reset** (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`).
+- SMTP credentials are stored in User Secrets / environment variables (`Email:*`), never in source control. In `Development`, when SMTP is not configured, the email content is logged to the backend console.

@@ -1,268 +1,109 @@
-import { useState, type FormEvent } from 'react';
-import { BookOpen, MessageSquare, Upload } from 'lucide-react';
-import { apiRequest, ApiError } from '../../api/client';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, GraduationCap, Search } from 'lucide-react';
+import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
-import { StatusBadge } from '../../components/StatusBadge';
-import { ReceiptList } from '../../components/ReceiptList';
-import { useAuth } from '../../context/AuthContext';
-import type {
-  Course,
-  PagedResult,
-  ReceiptMetadataResponse,
-  SpaceMember,
-  TeacherPost,
-} from '../../types/api';
+import type { TeacherSpaceSummary } from '../../types/api';
 
 export function StudentSpacesPage() {
-  const { account } = useAuth();
-  const [teacherSpaceId, setTeacherSpaceId] = useState('');
-  const [membership, setMembership] = useState<SpaceMember | null>(null);
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [posts, setPosts] = useState<TeacherPost[]>([]);
-  const [enrollMode, setEnrollMode] = useState<'Online' | 'Offline'>('Online');
-  const [paymentMethod, setPaymentMethod] = useState<'Fawry' | 'VodafoneCash' | 'OfflineCash'>('VodafoneCash');
-  const [createdEnrollmentId, setCreatedEnrollmentId] = useState<number | null>(null);
-  const [paymentId, setPaymentId] = useState('');
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receipts, setReceipts] = useState<ReceiptMetadataResponse[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [spaces, setSpaces] = useState<TeacherSpaceSummary[]>([]);
+  const [loadingSpaces, setLoadingSpaces] = useState(true);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
 
-  async function handleLoadSpace(e: FormEvent) {
-    e.preventDefault();
-    const spaceId = Number(teacherSpaceId);
-    if (!spaceId || !account) return;
+  const loadSpaces = useCallback(async (query: string) => {
+    setLoadingSpaces(true);
     setError('');
-    setSuccess('');
-
     try {
-      const [coursesPage, visiblePosts] = await Promise.all([
-        apiRequest<PagedResult<Course>>(
-          `/api/teacher-spaces/${spaceId}/courses?publishedOnly=true&pageNumber=1&pageSize=50`,
-        ),
-        apiRequest<TeacherPost[]>(`/api/teacher-spaces/${spaceId}/posts/visible`),
-      ]);
-      setCourses(coursesPage.items);
-      setPosts(visiblePosts);
-
-      try {
-        const activeMember = await apiRequest<SpaceMember>(
-          `/api/teacher-spaces/${spaceId}/members/active/${account.personId}`,
-        );
-        setMembership(activeMember);
-      } catch {
-        setMembership(null);
-      }
+      const qs = query.trim() ? `?search=${encodeURIComponent(query.trim())}` : '';
+      const list = await apiRequest<TeacherSpaceSummary[]>(`/api/teacher-spaces/browse${qs}`);
+      setSpaces(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'تعذر تحميل بيانات المساحة.');
+      setError(err instanceof ApiError ? err.message : 'تعذر تحميل مساحات المعلمين.');
+    } finally {
+      setLoadingSpaces(false);
     }
-  }
+  }, []);
 
-  async function handleEnroll(courseId: number) {
-    if (!membership) {
-      setError('يجب أن تكون عضوًا نشطًا في هذه المساحة قبل التسجيل في كورس.');
-      return;
-    }
-    setError('');
-    setSuccess('');
-    try {
-      const result = await apiRequest<{ courseEnrollmentId: number }>('/api/enrollments', {
-        method: 'POST',
-        body: JSON.stringify({
-          courseId,
-          spaceMemberId: membership.spaceMemberId,
-          mode: enrollMode,
-        }),
-      });
-      setCreatedEnrollmentId(result.courseEnrollmentId);
-      setSuccess(`تم إنشاء طلب التسجيل رقم #${result.courseEnrollmentId} (${enrollMode}).`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'تعذر التسجيل في الكورس.');
-    }
-  }
-
-  async function handleCreatePayment() {
-    if (!createdEnrollmentId) return;
-    setError('');
-    setSuccess('');
-    try {
-      const result = await apiRequest<{ coursePaymentId: number }>('/api/course-payments', {
-        method: 'POST',
-        body: JSON.stringify({
-          courseEnrollmentId: createdEnrollmentId,
-          paymentMethod,
-          discountId: null,
-        }),
-      });
-      setPaymentId(String(result.coursePaymentId));
-      setSuccess(`تم إنشاء سجل الدفع رقم #${result.coursePaymentId}.`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'تعذر إنشاء سجل الدفع.');
-    }
-  }
-
-  async function handleUploadReceipt(e: FormEvent) {
-    e.preventDefault();
-    if (!paymentId || !receiptFile) return;
-    setError('');
-    setSuccess('');
-    const formData = new FormData();
-    formData.append('file', receiptFile);
-    try {
-      await apiRequest(`/api/course-payments/${Number(paymentId)}/receipts`, {
-        method: 'POST',
-        body: formData,
-      });
-      setSuccess('تم رفع إيصال الدفع بنجاح وهو الآن قيد مراجعة المعلم.');
-      setReceiptFile(null);
-      const list = await apiRequest<ReceiptMetadataResponse[]>(
-        `/api/course-payments/${Number(paymentId)}/receipts`,
-      );
-      setReceipts(list);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'تعذر رفع الإيصال.');
-    }
-  }
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadSpaces(searchQuery);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, loadSpaces]);
 
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
-      <AlertBanner type="success" message={success} />
 
-      <form
-        onSubmit={handleLoadSpace}
-        className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row gap-3"
-      >
-        <input
-          type="number"
-          required
-          value={teacherSpaceId}
-          onChange={(e) => setTeacherSpaceId(e.target.value)}
-          placeholder="أدخل رقم مساحة المعلم (TeacherSpaceId)"
-          className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-        />
-        <select
-          value={enrollMode}
-          onChange={(e) => setEnrollMode(e.target.value as 'Online' | 'Offline')}
-          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
-        >
-          <option value="Online">تسجيل أونلاين</option>
-          <option value="Offline">تسجيل أوفلاين</option>
-        </select>
-        <button
-          type="submit"
-          className="rounded-xl bg-blue-600 text-white px-6 py-2.5 text-sm font-bold hover:bg-blue-700 cursor-pointer"
-        >
-          عرض المساحة
-        </button>
-      </form>
-
-      {membership && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-800 font-semibold">
-          عضويتك نشطة في المساحة (SpaceMemberId: #{membership.spaceMemberId})
-        </div>
-      )}
-
-      <div className="space-y-3">
-        <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <BookOpen className="h-5 w-5 text-blue-600" />
-          الكورسات المتاحة
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {courses.map((c) => (
-            <div key={c.courseId} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-extrabold text-slate-900">{c.title}</h3>
-                <StatusBadge status="Active" />
-              </div>
-              <p className="text-sm font-bold text-blue-600">{c.originalPrice} ج.م</p>
-              <button
-                type="button"
-                onClick={() => void handleEnroll(c.courseId)}
-                className="w-full rounded-xl bg-blue-600 text-white py-2 text-xs font-bold hover:bg-blue-700 cursor-pointer"
-              >
-                تسجيل ({enrollMode === 'Online' ? 'أونلاين' : 'أوفلاين'})
-              </button>
-            </div>
-          ))}
+      {/* Search bar by teacher name or space name */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5">
+        <div className="relative">
+          <Search className="h-4 w-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث باسم المدرس أو اسم المساحة التعليمية..."
+            className="w-full rounded-xl border border-slate-300 pr-10 pl-4 py-2.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+          />
         </div>
       </div>
 
-      {createdEnrollmentId && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900">
-            إتمام الدفع للتسجيل #{createdEnrollmentId}
-          </h3>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <select
-              value={paymentMethod}
-              onChange={(e) =>
-                setPaymentMethod(e.target.value as 'Fawry' | 'VodafoneCash' | 'OfflineCash')
-              }
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
-            >
-              <option value="VodafoneCash">فودافون كاش</option>
-              <option value="Fawry">فوري</option>
-              <option value="OfflineCash">نقدي للمعلم (Offline)</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => void handleCreatePayment()}
-              className="rounded-xl bg-teal-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-teal-700 cursor-pointer"
-            >
-              إنشاء طلب دفع
-            </button>
+      {/* Square TeacherSpace Cards */}
+      <div className="space-y-3">
+        <h2 className="text-base font-extrabold text-slate-900">مساحات المعلمين</h2>
+        {loadingSpaces ? (
+          <p className="text-sm text-slate-500 py-8 text-center">جارٍ تحميل مساحات المعلمين...</p>
+        ) : spaces.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+            لا توجد مساحات مطابقة للبحث الحالي.
           </div>
-        </div>
-      )}
-
-      <form
-        onSubmit={handleUploadReceipt}
-        className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
-      >
-        <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <Upload className="h-5 w-5 text-blue-600" />
-          رفع إيصال الدفع (فوري / فودافون كاش)
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input
-            type="number"
-            required
-            value={paymentId}
-            onChange={(e) => setPaymentId(e.target.value)}
-            placeholder="رقم الدفع (CoursePaymentId)"
-            className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-          />
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-          />
-          <button
-            type="submit"
-            disabled={!paymentId || !receiptFile}
-            className="rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
-          >
-            رفع الإيصال
-          </button>
-        </div>
-        {receipts.length > 0 && <ReceiptList receipts={receipts} />}
-      </form>
-
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3">
-        <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <MessageSquare className="h-5 w-5 text-amber-600" />
-          إعلانات وبوستات المعلم
-        </h3>
-        {posts.length === 0 ? (
-          <p className="text-sm text-slate-500">لا توجد بوستات ظاهرة لك في هذه المساحة.</p>
         ) : (
-          posts.map((p) => (
-            <div key={p.teacherPostId} className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800 whitespace-pre-wrap">
-              {p.content}
-            </div>
-          ))
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {spaces.map((sp) => (
+              <Link
+                key={sp.teacherSpaceId}
+                to={`/student/spaces/${sp.teacherSpaceId}`}
+                state={{ space: sp }}
+                className="group bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md hover:border-blue-300 transition-all flex flex-col"
+              >
+                {/* Square image area */}
+                <div className="aspect-square w-full bg-gradient-to-bl from-blue-600 to-teal-500 relative overflow-hidden flex items-center justify-center">
+                  {sp.hasTeacherImage ? (
+                    <img
+                      src={`${API_BASE_URL}/api/teacher-spaces/${sp.teacherSpaceId}/image`}
+                      alt={sp.teacherName}
+                      className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-white/90 gap-2 p-4 text-center">
+                      <div className="h-20 w-20 rounded-full bg-white/15 border border-white/30 flex items-center justify-center">
+                        <GraduationCap className="h-10 w-10" />
+                      </div>
+                      <span className="text-xs font-bold opacity-85">مساحة تعليمية</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Card footer */}
+                <div className="p-4 flex flex-col gap-1.5 flex-1 justify-between">
+                  <div>
+                    <h3 className="font-extrabold text-slate-900 truncate group-hover:text-blue-600 transition-colors">
+                      {sp.name}
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-500 truncate mt-0.5">
+                      المدرس: {sp.teacherName}
+                    </p>
+                  </div>
+                  <div className="pt-2 flex items-center justify-between text-xs font-bold text-blue-600">
+                    <span>دخول للمساحة</span>
+                    <ArrowLeft className="h-3.5 w-3.5 group-hover:-translate-x-0.5 transition-transform" />
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
         )}
       </div>
     </div>

@@ -6,6 +6,12 @@ public record UpdateTeacherSpaceNameRequest(string Name);
 
 public record AddSpaceMemberRequest(long PersonId, long RoleId);
 
+public record CreateAssistantMemberRequest(
+    string FullName,
+    string Phone,
+    string? Email,
+    string Password);
+
 public record EndSpaceMemberRequest(string NewStatus);
 
 public record SetPermissionOverrideRequest(long PermissionId, string Effect);

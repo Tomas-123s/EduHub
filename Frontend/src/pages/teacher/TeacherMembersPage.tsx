@@ -29,6 +29,10 @@ export function TeacherMembersPage({ space }: Props) {
   const [overrideMemberId, setOverrideMemberId] = useState('');
   const [overridePermissionId, setOverridePermissionId] = useState('');
   const [overrideEffect, setOverrideEffect] = useState<'Allow' | 'Deny'>('Allow');
+  const [assistantName, setAssistantName] = useState('');
+  const [assistantPhone, setAssistantPhone] = useState('');
+  const [assistantEmail, setAssistantEmail] = useState('');
+  const [assistantPassword, setAssistantPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -115,10 +119,96 @@ export function TeacherMembersPage({ space }: Props) {
     );
   }
 
+  async function handleCreateAssistant(e: FormEvent) {
+    e.preventDefault();
+    if (!space) return;
+    setError('');
+    setSuccess('');
+    try {
+      const created = await apiRequest<{ spaceMemberId: number; loginPhone: string }>(
+        `/api/teacher-spaces/${space.teacherSpaceId}/members/assistant`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: assistantName.trim(),
+            phone: assistantPhone.trim(),
+            email: assistantEmail.trim() ? assistantEmail.trim() : null,
+            password: assistantPassword,
+          }),
+        },
+      );
+      setAssistantName('');
+      setAssistantPhone('');
+      setAssistantEmail('');
+      setAssistantPassword('');
+      setSuccess(
+        `تم إنشاء حساب المساعد وإضافته للمساحة (هاتف: ${created.loginPhone} • SpaceMemberId: #${created.spaceMemberId}).`,
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إنشاء حساب المساعد.');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
       <AlertBanner type="success" message={success} />
+
+      <form
+        onSubmit={handleCreateAssistant}
+        className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+      >
+        <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+          <UserPlus className="h-5 w-5 text-teal-600" />
+          إنشاء حساب مساعد جديد وإضافته للمساحة
+        </h2>
+        <p className="text-xs text-slate-500">
+          يتم ربط المساعد بمساحتك بدون أي صلاحيات افتراضية، ويمكنك بعدها منحه أو منعه صلاحيات محددة بالأسفل.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <input
+            type="text"
+            required
+            value={assistantName}
+            onChange={(e) => setAssistantName(e.target.value)}
+            placeholder="الاسم الكامل للمساعد"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+          <input
+            type="tel"
+            required
+            value={assistantPhone}
+            onChange={(e) => setAssistantPhone(e.target.value)}
+            placeholder="رقم الهاتف"
+            dir="ltr"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+          <input
+            type="email"
+            value={assistantEmail}
+            onChange={(e) => setAssistantEmail(e.target.value)}
+            placeholder="البريد الإلكتروني (اختياري)"
+            dir="ltr"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+          <input
+            type="password"
+            required
+            value={assistantPassword}
+            onChange={(e) => setAssistantPassword(e.target.value)}
+            placeholder="كلمة المرور"
+            dir="ltr"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          className="rounded-xl bg-teal-600 text-white px-5 py-2 text-sm font-bold hover:bg-teal-700 cursor-pointer"
+        >
+          إنشاء حساب المساعد
+        </button>
+      </form>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <form

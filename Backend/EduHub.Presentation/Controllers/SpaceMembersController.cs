@@ -15,15 +15,18 @@ public class SpaceMembersController : ControllerBase
 {
     private readonly DatabaseConnectionFactory _connectionFactory;
     private readonly SpaceMembershipService _membershipService;
+    private readonly AccountService _accountService;
     private readonly ApiAccessHelper _accessHelper;
 
     public SpaceMembersController(
         DatabaseConnectionFactory connectionFactory,
         SpaceMembershipService membershipService,
+        AccountService accountService,
         ApiAccessHelper accessHelper)
     {
         _connectionFactory = connectionFactory;
         _membershipService = membershipService;
+        _accountService = accountService;
         _accessHelper = accessHelper;
     }
 
@@ -73,6 +76,51 @@ public class SpaceMembersController : ControllerBase
             cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { spaceMemberId = memberId });
+    }
+
+    [HttpPost("assistant")]
+    public async Task<IActionResult> CreateAssistantMember(
+        long teacherSpaceId,
+        [FromBody] CreateAssistantMemberRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        Role? assistantRole = await Role.GetByScopeAndNameAsync(
+            _connectionFactory,
+            "TeacherSpace",
+            "Assistant",
+            cancellationToken);
+
+        if (assistantRole is null || !assistantRole.IsActive)
+        {
+            return BadRequest(new { error = "The TeacherSpace Assistant role is not configured." });
+        }
+
+        UserAccount account = await _accountService.RegisterAsync(
+            _connectionFactory,
+            request.FullName,
+            request.Phone,
+            request.Email,
+            request.Password,
+            "Assistant",
+            studentStudyYearId: null,
+            cancellationToken);
+
+        long memberId = await _membershipService.AddMemberAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            account.PersonId,
+            assistantRole.RoleId,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new
+        {
+            spaceMemberId = memberId,
+            userAccountId = account.UserAccountId,
+            personId = account.PersonId,
+            loginPhone = account.LoginPhone
+        });
     }
 
     [HttpPost("{spaceMemberId:long}/end")]

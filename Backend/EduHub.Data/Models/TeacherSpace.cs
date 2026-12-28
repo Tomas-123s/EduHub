@@ -346,6 +346,95 @@ public class TeacherSpace
         return (items, totalCount);
     }
 
+    public static async Task<List<TeacherSpaceSummary>> BrowseActiveAsync(
+        DatabaseConnectionFactory connectionFactory,
+        string? search,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT ts.TeacherSpaceId, ts.Name, p.FullName AS TeacherName, ts.Status,
+                   CASE WHEN ts.TeacherImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasTeacherImage
+            FROM dbo.TeacherSpaces ts
+            INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
+            WHERE ts.Status = N'Active'
+              AND (@Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%' OR p.FullName LIKE N'%' + @Search + N'%')
+            ORDER BY ts.Name, ts.TeacherSpaceId;";
+
+        string? cleanSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@Search", SqlDbType.NVarChar, cleanSearch, 200);
+
+        List<TeacherSpaceSummary> items = new List<TeacherSpaceSummary>();
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(new TeacherSpaceSummary
+            {
+                TeacherSpaceId = reader.GetInt64(0),
+                Name = reader.GetString(1),
+                TeacherName = reader.GetString(2),
+                Status = reader.GetString(3),
+                HasTeacherImage = reader.GetBoolean(4),
+            });
+        }
+
+        return items;
+    }
+
+    public static async Task<bool> UpdateTeacherImageAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        byte[] imageData,
+        string imageContentType,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            UPDATE dbo.TeacherSpaces
+            SET TeacherImageData = @ImageData,
+                TeacherImageContentType = @ImageContentType,
+                UpdatedAt = SYSUTCDATETIME()
+            WHERE TeacherSpaceId = @TeacherSpaceId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        SqlParameter imageParam = command.Parameters.Add("@ImageData", SqlDbType.VarBinary, -1);
+        imageParam.Value = imageData;
+        AddParameter(command, "@ImageContentType", SqlDbType.NVarChar, imageContentType, 100);
+
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    }
+
+    public static async Task<(byte[] Data, string ContentType)?> GetTeacherImageAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT TeacherImageData, TeacherImageContentType
+            FROM dbo.TeacherSpaces
+            WHERE TeacherSpaceId = @TeacherSpaceId
+              AND TeacherImageData IS NOT NULL
+              AND TeacherImageContentType IS NOT NULL;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return ((byte[])reader.GetValue(0), reader.GetString(1));
+    }
+
     private static TeacherSpace MapTeacherSpace(SqlDataReader reader)
     {
         return new TeacherSpace
@@ -382,4 +471,20 @@ public class TeacherSpace
 
         parameter.Value = value ?? DBNull.Value;
     }
+}
+
+/// <summary>
+/// Publicly browsable summary of an active TeacherSpace (no private teacher contact data).
+/// </summary>
+public class TeacherSpaceSummary
+{
+    public long TeacherSpaceId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string TeacherName { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public bool HasTeacherImage { get; set; }
 }

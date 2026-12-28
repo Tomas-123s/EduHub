@@ -106,6 +106,12 @@ export function LoginPage() {
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>{loading ? 'جارٍ تسجيل الدخول...' : 'دخول'}</span>
               </button>
+
+              <div className="text-left">
+                <Link to="/forgot-password" className="text-xs font-bold text-blue-600 hover:underline">
+                  نسيت كلمة المرور؟
+                </Link>
+              </div>
             </form>
 
             <p className="mt-6 text-center text-sm text-slate-600">
@@ -129,9 +135,7 @@ export function LoginPage() {
             تابع كورساتك، ارفع إيصالات الدفع، حل امتحاناتك، وتابع كل جديد من معلميك في واجهة سريعة وآمنة.
           </p>
         </div>
-        <div className="text-xs text-blue-100">
-          جلسة محمية بـ JWT (15 دقيقة) مع تجديد تلقائي وآمن.
-        </div>
+        <div />
       </div>
     </div>
   );

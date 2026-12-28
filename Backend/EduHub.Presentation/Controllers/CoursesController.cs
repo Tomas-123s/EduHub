@@ -39,6 +39,8 @@ public class CoursesController : ControllerBase
         [FromQuery] bool publishedOnly = false,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] byte? studyYearId = null,
+        [FromQuery] bool forMyStudyYear = false,
         CancellationToken cancellationToken = default)
     {
         if (!publishedOnly)
@@ -47,12 +49,24 @@ public class CoursesController : ControllerBase
                 _connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
         }
 
+        byte? effectiveStudyYearId = studyYearId;
+        if (forMyStudyYear)
+        {
+            StudentProfile? student = await StudentProfile.GetByIdAsync(
+                _connectionFactory, User.GetPersonId(), cancellationToken);
+            if (student is not null)
+            {
+                effectiveStudyYearId = student.CurrentStudyYearId;
+            }
+        }
+
         return Ok(await _courseService.GetPageBySpaceAsync(
             _connectionFactory,
             teacherSpaceId,
             publishedOnly,
             pageNumber,
             pageSize,
+            effectiveStudyYearId,
             cancellationToken));
     }
 

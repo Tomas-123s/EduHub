@@ -13,6 +13,10 @@ export function AdminSpacesPage() {
   const [limitType, setLimitType] = useState('MaxStudents');
   const [overrideMode, setOverrideMode] = useState<'Limit' | 'Unlimited'>('Limit');
   const [overrideValue, setOverrideValue] = useState('500');
+  const [teacherName, setTeacherName] = useState('');
+  const [teacherPhone, setTeacherPhone] = useState('');
+  const [teacherEmail, setTeacherEmail] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -102,10 +106,86 @@ export function AdminSpacesPage() {
     }
   }
 
+  async function handleCreateTeacher(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      const created = await apiRequest<{ personId: number; loginPhone: string }>(
+        '/api/auth/admin/teachers',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: teacherName.trim(),
+            phone: teacherPhone.trim(),
+            email: teacherEmail.trim() ? teacherEmail.trim() : null,
+            password: teacherPassword,
+          }),
+        },
+      );
+      setTeacherName('');
+      setTeacherPhone('');
+      setTeacherEmail('');
+      setTeacherPassword('');
+      setSuccess(`تم إنشاء حساب المعلم بنجاح (هاتف: ${created.loginPhone} • PersonId: #${created.personId}).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إنشاء حساب المعلم.');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
       <AlertBanner type="success" message={success} />
+
+      <form
+        onSubmit={handleCreateTeacher}
+        className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+      >
+        <h2 className="text-lg font-extrabold text-slate-900">إنشاء حساب معلم جديد (للأدمن فقط)</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <input
+            type="text"
+            required
+            value={teacherName}
+            onChange={(e) => setTeacherName(e.target.value)}
+            placeholder="الاسم الكامل للمعلم"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+          <input
+            type="tel"
+            required
+            value={teacherPhone}
+            onChange={(e) => setTeacherPhone(e.target.value)}
+            placeholder="رقم الهاتف"
+            dir="ltr"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+          <input
+            type="email"
+            value={teacherEmail}
+            onChange={(e) => setTeacherEmail(e.target.value)}
+            placeholder="البريد الإلكتروني (اختياري)"
+            dir="ltr"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+          <input
+            type="password"
+            required
+            value={teacherPassword}
+            onChange={(e) => setTeacherPassword(e.target.value)}
+            placeholder="كلمة المرور"
+            dir="ltr"
+            className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          className="rounded-xl bg-blue-600 text-white px-5 py-2 text-sm font-bold hover:bg-blue-700 cursor-pointer"
+        >
+          إنشاء حساب المعلم
+        </button>
+      </form>
 
       <div className="bg-white rounded-2xl border border-slate-200 p-6">
         <h2 className="text-lg font-extrabold text-slate-900 mb-4">مساحات المعلمين</h2>

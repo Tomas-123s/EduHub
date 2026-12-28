@@ -20,8 +20,9 @@ import { TeacherDiscountsPage } from './teacher/TeacherDiscountsPage';
 import { TeacherMembersPage } from './teacher/TeacherMembersPage';
 import { TeacherPaymentsPage } from './teacher/TeacherPaymentsPage';
 import { TeacherAssessmentsPage } from './teacher/TeacherAssessmentsPage';
-import { apiRequest, ApiError } from '../api/client';
+import { API_BASE_URL, apiRequest, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { getStudyYearArabicName } from '../utils/studyYears';
 import type {
   Course,
   PagedResult,
@@ -92,6 +93,10 @@ function TeacherOverview({
   const [spaceName, setSpaceName] = useState('');
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [imgMsg, setImgMsg] = useState('');
+  const [imgVersion, setImgVersion] = useState(0);
 
   useEffect(() => {
     if (!space) return;
@@ -200,17 +205,75 @@ function TeacherOverview({
     },
   ];
 
+  async function handleUploadImage(e: FormEvent) {
+    e.preventDefault();
+    if (!space || !imageFile) return;
+    setUploadingImg(true);
+    setImgMsg('');
+    const formData = new FormData();
+    formData.append('file', imageFile);
+    try {
+      await apiRequest<void>(`/api/teacher-spaces/${space.teacherSpaceId}/image`, {
+        method: 'PUT',
+        body: formData,
+      });
+      setImageFile(null);
+      setImgVersion((v) => v + 1);
+      setImgMsg('تم تحديث صورة المساحة بنجاح.');
+    } catch (err) {
+      setImgMsg(err instanceof ApiError ? err.message : 'تعذر رفع الصورة.');
+    } finally {
+      setUploadingImg(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl bg-gradient-to-l from-blue-600 to-teal-600 text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold">{space.name}</h2>
-          <p className="text-sm text-blue-50/90 mt-1">حالة المساحة: {space.status}</p>
+        <div className="flex items-center gap-4">
+          <div className="h-20 w-20 rounded-2xl overflow-hidden bg-white/15 border border-white/30 flex items-center justify-center shrink-0">
+            <img
+              src={`${API_BASE_URL}/api/teacher-spaces/${space.teacherSpaceId}/image?v=${imgVersion}`}
+              alt={space.name}
+              onError={(ev) => {
+                (ev.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
+              onLoad={(ev) => {
+                (ev.currentTarget as HTMLImageElement).style.display = 'block';
+              }}
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-extrabold">{space.name}</h2>
+            <p className="text-sm text-blue-50/90 mt-1">حالة المساحة: {space.status}</p>
+          </div>
         </div>
         <span className="px-3.5 py-1.5 rounded-full bg-white/15 border border-white/25 text-xs font-bold">
           رقم المساحة #{space.teacherSpaceId}
         </span>
       </div>
+
+      <form
+        onSubmit={handleUploadImage}
+        className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center gap-3"
+      >
+        <div className="text-sm font-extrabold text-slate-800 shrink-0">صورة المدرس على كارت المساحة:</div>
+        <input
+          type="file"
+          accept="image/jpeg,image/png"
+          onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+          className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+        />
+        <button
+          type="submit"
+          disabled={!imageFile || uploadingImg}
+          className="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer shrink-0"
+        >
+          {uploadingImg ? 'جارٍ الرفع...' : 'حفظ الصورة'}
+        </button>
+        {imgMsg && <span className="text-xs font-bold text-teal-600">{imgMsg}</span>}
+      </form>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((c) => (
@@ -352,7 +415,7 @@ function TeacherCoursesPage({ space, loading }: { space: TeacherSpace | null; lo
                     : 'bg-slate-50 text-slate-600 border-slate-200'
                 }`}
               >
-                {y.name}
+                {getStudyYearArabicName(y)}
               </button>
             );
           })}

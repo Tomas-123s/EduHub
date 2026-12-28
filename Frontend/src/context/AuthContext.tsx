@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { apiRequest, loadStoredSession, saveSession, setSessionListener } from '../api/client';
-import type { AccountResponse, AuthResponse, RegisterPayload } from '../types/api';
+import type {
+  AccountResponse,
+  AuthResponse,
+  RegisterPayload,
+  RegisterResponse,
+} from '../types/api';
 
 interface AuthContextValue {
   session: AuthResponse | null;
@@ -9,7 +14,11 @@ interface AuthContextValue {
   isPlatformAdmin: boolean;
   isAuthenticated: boolean;
   login: (phone: string, password: string) => Promise<AuthResponse>;
-  register: (payload: RegisterPayload) => Promise<AuthResponse>;
+  register: (payload: RegisterPayload) => Promise<RegisterResponse>;
+  verifyEmail: (email: string, code: string) => Promise<AuthResponse>;
+  resendVerification: (email: string) => Promise<{ message: string }>;
+  forgotPassword: (email: string) => Promise<{ message: string }>;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<{ message: string }>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -36,16 +45,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result;
   }
 
-  async function register(payload: RegisterPayload): Promise<AuthResponse> {
-    const result = await apiRequest<AuthResponse>('/api/auth/register', {
+  async function register(payload: RegisterPayload): Promise<RegisterResponse> {
+    return await apiRequest<RegisterResponse>('/api/auth/register', {
       method: 'POST',
       skipAuth: true,
       skipRefresh: true,
       body: JSON.stringify(payload),
     });
+  }
+
+  async function verifyEmail(email: string, code: string): Promise<AuthResponse> {
+    const result = await apiRequest<AuthResponse>('/api/auth/verify-email', {
+      method: 'POST',
+      skipAuth: true,
+      skipRefresh: true,
+      body: JSON.stringify({ email, code }),
+    });
     saveSession(result);
     setSession(result);
     return result;
+  }
+
+  async function resendVerification(email: string): Promise<{ message: string }> {
+    return await apiRequest<{ message: string }>('/api/auth/resend-verification', {
+      method: 'POST',
+      skipAuth: true,
+      skipRefresh: true,
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async function forgotPassword(email: string): Promise<{ message: string }> {
+    return await apiRequest<{ message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      skipAuth: true,
+      skipRefresh: true,
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async function resetPassword(
+    email: string,
+    code: string,
+    newPassword: string,
+  ): Promise<{ message: string }> {
+    return await apiRequest<{ message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      skipAuth: true,
+      skipRefresh: true,
+      body: JSON.stringify({ email, code, newPassword }),
+    });
   }
 
   async function logout(): Promise<void> {
@@ -87,6 +136,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: Boolean(session?.token && session.account),
         login,
         register,
+        verifyEmail,
+        resendVerification,
+        forgotPassword,
+        resetPassword,
         logout,
         refreshProfile,
       }}

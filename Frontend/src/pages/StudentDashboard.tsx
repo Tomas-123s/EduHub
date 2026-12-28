@@ -4,10 +4,12 @@ import { Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
 import { StudentSpacesPage } from './student/StudentSpacesPage';
+import { StudentSpaceDetailPage } from './student/StudentSpaceDetailPage';
 import { StudentEnrollmentsPage } from './student/StudentEnrollmentsPage';
 import { StudentAssessmentPage } from './student/StudentAssessmentPage';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { getStudyYearArabicName } from '../utils/studyYears';
 import type { StudyYear } from '../types/api';
 
 const navItems: NavItem[] = [
@@ -84,7 +86,7 @@ function StudentOverview() {
               key={y.studyYearId}
               className="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200"
             >
-              {y.name}
+              {getStudyYearArabicName(y)}
             </span>
           ))}
         </div>
@@ -99,6 +101,7 @@ export function StudentDashboard() {
       <Routes>
         <Route index element={<StudentOverview />} />
         <Route path="spaces" element={<StudentSpacesPage />} />
+        <Route path="spaces/:teacherSpaceId" element={<StudentSpaceDetailPage />} />
         <Route path="enrollments" element={<StudentEnrollmentsPage />} />
         <Route path="assessments/:assessmentId" element={<StudentAssessmentPage />} />
         <Route path="profile" element={<ProfilePage />} />

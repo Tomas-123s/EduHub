@@ -20,6 +20,12 @@ export interface AuthResponse {
   globalRoles: string[];
 }
 
+export interface RegisterResponse {
+  message: string;
+  email: string;
+  requiresEmailVerification: boolean;
+}
+
 export interface RegisterPayload {
   fullName: string;
   phone: string;
@@ -72,6 +78,14 @@ export interface TeacherSpace {
   status: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TeacherSpaceSummary {
+  teacherSpaceId: number;
+  name: string;
+  teacherName: string;
+  status: string;
+  hasTeacherImage: boolean;
 }
 
 export interface TeacherSpaceStatusHistory {

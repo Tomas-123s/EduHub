@@ -43,6 +43,50 @@ public class TeacherSpacesController : ControllerBase
         return Ok(await _teacherSpaceService.GetPageAsync(_connectionFactory, pageNumber, pageSize, cancellationToken));
     }
 
+    [HttpGet("browse")]
+    public async Task<ActionResult<List<TeacherSpaceSummary>>> Browse(
+        [FromQuery] string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Ok(await _teacherSpaceService.BrowseActiveAsync(_connectionFactory, search, cancellationToken));
+    }
+
+    [HttpGet("{teacherSpaceId:long}/image")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetTeacherImage(
+        long teacherSpaceId,
+        CancellationToken cancellationToken)
+    {
+        var image = await _teacherSpaceService.GetTeacherImageAsync(_connectionFactory, teacherSpaceId, cancellationToken);
+        if (image is null)
+        {
+            return NotFound();
+        }
+
+        return File(image.Value.Data, image.Value.ContentType);
+    }
+
+    [HttpPut("{teacherSpaceId:long}/image")]
+    [RequestSizeLimit(ReceiptImageProcessor.MaxInputBytes + 1024 * 1024)]
+    public async Task<IActionResult> UploadTeacherImage(
+        long teacherSpaceId,
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        byte[] bytes = await FormFileHelper.ReadBytesAsync(file, ReceiptImageProcessor.MaxInputBytes, cancellationToken);
+        bool updated = await _teacherSpaceService.UpdateTeacherImageAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            bytes,
+            file.ContentType,
+            file.FileName,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "TeacherSpace not found." });
+    }
+
     [HttpGet("mine")]
     public async Task<ActionResult<TeacherSpace>> GetMine(CancellationToken cancellationToken)
     {

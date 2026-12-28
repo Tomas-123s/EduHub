@@ -27,10 +27,15 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
 builder.Services.AddSingleton<JwtTokenService>();
 
+// Email settings and SMTP sender (set Email:Password in User Secrets, never in source control).
+builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.SectionName));
+builder.Services.AddSingleton<SmtpEmailSender>();
+
 // Business layer services.
 builder.Services.AddSingleton<PasswordService>();
 builder.Services.AddScoped<AuthenticationService>();
 builder.Services.AddScoped<RefreshTokenService>();
+builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<AuthorizationService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<RoleManagementService>();

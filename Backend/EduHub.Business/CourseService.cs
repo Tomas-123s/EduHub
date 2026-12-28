@@ -222,6 +222,7 @@ public class CourseService
         bool publishedOnly,
         int pageNumber,
         int pageSize,
+        byte? studyYearId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -232,6 +233,7 @@ public class CourseService
             publishedOnly,
             offset,
             validatedPageSize,
+            studyYearId,
             cancellationToken);
 
         return new PagedResult<Course>(items, pageNumber, validatedPageSize, totalCount);

@@ -4,14 +4,9 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { EduHubLogo } from '../components/EduHubLogo';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { apiRequest, ApiError } from '../api/client';
-import { getDefaultRouteForSession, useAuth } from '../context/AuthContext';
-import type { AccountType, StudyYear } from '../types/api';
-
-const accountOptions: { value: AccountType; label: string; desc: string }[] = [
-  { value: 'Student', label: 'طالب', desc: 'للانضمام للمساحات وحضور الكورسات' },
-  { value: 'Teacher', label: 'معلم', desc: 'لإنشاء مساحة تعليمية وإدارة كورساتك' },
-  { value: 'Assistant', label: 'مساعد', desc: 'لمساعدة المعلم حسب الصلاحيات الممنوحة' },
-];
+import { useAuth } from '../context/AuthContext';
+import { getStudyYearArabicName } from '../utils/studyYears';
+import type { StudyYear } from '../types/api';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -21,7 +16,6 @@ export function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [accountType, setAccountType] = useState<AccountType>('Student');
   const [studyYears, setStudyYears] = useState<StudyYear[]>([]);
   const [studyYearId, setStudyYearId] = useState<string>('');
   const [loadingYears, setLoadingYears] = useState(true);
@@ -57,15 +51,15 @@ export function RegisterPage() {
     setSubmitting(true);
 
     try {
-      const session = await register({
+      const response = await register({
         fullName: fullName.trim(),
         phone: phone.trim(),
-        email: email.trim() ? email.trim() : null,
+        email: email.trim(),
         password,
-        accountType,
-        studentStudyYearId: accountType === 'Student' ? Number(studyYearId) : null,
+        accountType: 'Student',
+        studentStudyYearId: Number(studyYearId),
       });
-      navigate(getDefaultRouteForSession(session), { replace: true });
+      navigate('/verify-email', { replace: true, state: { email: response.email } });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -88,9 +82,10 @@ export function RegisterPage() {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
-          <h1 className="text-2xl font-extrabold text-slate-900 mb-1.5">إنشاء حساب جديد</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 mb-1.5">إنشاء حساب طالب جديد</h1>
           <p className="text-sm text-slate-500 mb-6">
-            اختر نوع حسابك وأكمل البيانات الأساسية للبدء.
+            التسجيل العام مخصص لحسابات الطلاب فقط. يتم إنشاء حسابات المعلمين عن طريق إدارة المنصة،
+            وحسابات المساعدين عن طريق المعلم صاحب المساحة.
           </p>
 
           {error && (
@@ -101,28 +96,6 @@ export function RegisterPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Account Type */}
-            <div>
-              <span className="block text-sm font-bold text-slate-700 mb-2">نوع الحساب</span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {accountOptions.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setAccountType(opt.value)}
-                    className={`rounded-xl border p-3 text-right transition-all cursor-pointer ${
-                      accountType === opt.value
-                        ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-600/15'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
-                    }`}
-                  >
-                    <div className="text-sm font-extrabold text-slate-900">{opt.label}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">{opt.desc}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1.5" htmlFor="fullName">
@@ -159,11 +132,12 @@ export function RegisterPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1.5" htmlFor="email">
-                  البريد الإلكتروني (اختياري)
+                  البريد الإلكتروني (للتفعيل واستعادة كلمة المرور)
                 </label>
                 <input
                   id="email"
                   type="email"
+                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@example.com"
@@ -189,36 +163,34 @@ export function RegisterPage() {
               </div>
             </div>
 
-            {accountType === 'Student' && (
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5" htmlFor="studyYear">
-                  الصف الدراسي
-                </label>
-                <select
-                  id="studyYear"
-                  required
-                  disabled={loadingYears || studyYears.length === 0}
-                  value={studyYearId}
-                  onChange={(e) => setStudyYearId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none disabled:bg-slate-100"
-                >
-                  {loadingYears && <option>جارٍ التحميل...</option>}
-                  {studyYears.map((y) => (
-                    <option key={y.studyYearId} value={y.studyYearId}>
-                      {y.name} ({y.stage})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-1.5" htmlFor="studyYear">
+                الصف الدراسي
+              </label>
+              <select
+                id="studyYear"
+                required
+                disabled={loadingYears || studyYears.length === 0}
+                value={studyYearId}
+                onChange={(e) => setStudyYearId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none disabled:bg-slate-100"
+              >
+                {loadingYears && <option>جارٍ التحميل...</option>}
+                {studyYears.map((y) => (
+                  <option key={y.studyYearId} value={y.studyYearId}>
+                    {getStudyYearArabicName(y)}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <button
               type="submit"
-              disabled={submitting || (accountType === 'Student' && !studyYearId)}
+              disabled={submitting || !studyYearId}
               className="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 text-white py-3 text-sm font-extrabold hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer mt-2"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{submitting ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب'}</span>
+              <span>{submitting ? 'جارٍ إنشاء الحساب...' : 'إنشاء حساب طالب'}</span>
             </button>
           </form>
 
