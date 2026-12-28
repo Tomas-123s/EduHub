@@ -1,0 +1,486 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  LayoutDashboard,
+  Loader2,
+  MessageSquare,
+  Plus,
+  User,
+  Users,
+} from 'lucide-react';
+import { Route, Routes } from 'react-router-dom';
+import { AppShell, type NavItem } from '../components/AppShell';
+import { ProfilePage } from './ProfilePage';
+import { apiRequest, ApiError } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import type {
+  Course,
+  PagedResult,
+  QuotaUsage,
+  StudyYear,
+  TeacherPost,
+  TeacherSpace,
+} from '../types/api';
+
+const navItems: NavItem[] = [
+  { label: 'نظرة عامة', to: '/teacher', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
+  { label: 'الكورسات', to: '/teacher/courses', icon: <BookOpen className="h-4 w-4" /> },
+  { label: 'البوستات', to: '/teacher/posts', icon: <MessageSquare className="h-4 w-4" /> },
+  { label: 'الحساب الشخصي', to: '/teacher/profile', icon: <User className="h-4 w-4" /> },
+];
+
+function useTeacherSpace() {
+  const { account } = useAuth();
+  const [space, setSpace] = useState<TeacherSpace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await apiRequest<TeacherSpace>('/api/teacher-spaces/mine');
+      setSpace(result);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setSpace(null);
+      } else {
+        setError(err instanceof ApiError ? err.message : 'تعذر تحميل المساحة التعليمية.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (account?.accountType === 'Teacher') {
+      void load();
+    } else {
+      setLoading(false);
+    }
+  }, [account?.accountType, load]);
+
+  return { space, setSpace, loading, error, reload: load };
+}
+
+function TeacherOverview() {
+  const { account } = useAuth();
+  const { space, loading, error, reload } = useTeacherSpace();
+  const [quota, setQuota] = useState<QuotaUsage | null>(null);
+  const [spaceName, setSpaceName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState('');
+
+  useEffect(() => {
+    if (!space) return;
+    apiRequest<QuotaUsage>(`/api/teacher-spaces/${space.teacherSpaceId}/quota`)
+      .then(setQuota)
+      .catch(() => setQuota(null));
+  }, [space]);
+
+  async function handleCreateSpace(e: FormEvent) {
+    e.preventDefault();
+    if (!account) return;
+    setCreateErr('');
+    setCreating(true);
+    try {
+      await apiRequest<{ teacherSpaceId: number }>('/api/teacher-spaces', {
+        method: 'POST',
+        body: JSON.stringify({ ownerPersonId: account.personId, name: spaceName.trim() }),
+      });
+      await reload();
+    } catch (err) {
+      setCreateErr(err instanceof ApiError ? err.message : 'تعذر إنشاء المساحة.');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-16 text-slate-500 gap-2">
+        <Loader2 className="h-5 w-5 animate-spin" />
+        <span>جارٍ التحميل...</span>
+      </div>
+    );
+  }
+
+  if (account?.accountType === 'Assistant') {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-8">
+        <h2 className="text-xl font-extrabold text-slate-900 mb-2">مساحة المساعد</h2>
+        <p className="text-sm text-slate-600">
+          تظهر لك الأدوات والإجراءات المسموح بها فقط داخل المساحات التي أضافك إليها المعلم حسب
+          صلاحياتك.
+        </p>
+      </div>
+    );
+  }
+
+  if (!space) {
+    return (
+      <div className="max-w-lg bg-white rounded-2xl border border-slate-200 p-6 sm:p-8">
+        <h2 className="text-xl font-extrabold text-slate-900 mb-1.5">أنشئ مساحتك التعليمية</h2>
+        <p className="text-sm text-slate-500 mb-5">
+          كل معلم يمتلك مساحة واحدة خاصة به لإدارة الطلاب والكورسات.
+        </p>
+        {(error || createErr) && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{createErr || error}</span>
+          </div>
+        )}
+        <form onSubmit={handleCreateSpace} className="space-y-4">
+          <input
+            type="text"
+            required
+            value={spaceName}
+            onChange={(e) => setSpaceName(e.target.value)}
+            placeholder="مثال: أكاديمية أ. أحمد للرياضيات"
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none"
+          />
+          <button
+            type="submit"
+            disabled={creating}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+          >
+            {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+            إنشاء المساحة
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const statCards = [
+    {
+      label: 'الطلاب النشطون',
+      value: quota ? `${quota.students} / ${quota.maxStudents ?? '∞'}` : '—',
+      icon: <Users className="h-5 w-5 text-blue-600" />,
+      bg: 'bg-blue-50',
+    },
+    {
+      label: 'الكورسات',
+      value: quota ? `${quota.courses} / ${quota.maxCourses ?? '∞'}` : '—',
+      icon: <BookOpen className="h-5 w-5 text-teal-600" />,
+      bg: 'bg-teal-50',
+    },
+    {
+      label: 'الفيديوهات',
+      value: quota ? `${quota.videos} / ${quota.maxVideos ?? '∞'}` : '—',
+      icon: <LayoutDashboard className="h-5 w-5 text-indigo-600" />,
+      bg: 'bg-indigo-50',
+    },
+    {
+      label: 'التخزين (GB)',
+      value: quota ? `${quota.storageGB} / ${quota.maxStorageGB ?? '∞'}` : '—',
+      icon: <MessageSquare className="h-5 w-5 text-amber-600" />,
+      bg: 'bg-amber-50',
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl bg-gradient-to-l from-blue-600 to-teal-600 text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-extrabold">{space.name}</h2>
+          <p className="text-sm text-blue-50/90 mt-1">حالة المساحة: {space.status}</p>
+        </div>
+        <span className="px-3.5 py-1.5 rounded-full bg-white/15 border border-white/25 text-xs font-bold">
+          رقم المساحة #{space.teacherSpaceId}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {statCards.map((c) => (
+          <div key={c.label} className="bg-white rounded-2xl border border-slate-200 p-5">
+            <div className={`h-10 w-10 rounded-xl ${c.bg} flex items-center justify-center mb-3`}>
+              {c.icon}
+            </div>
+            <div className="text-xs font-semibold text-slate-500">{c.label}</div>
+            <div className="text-lg font-extrabold text-slate-900 mt-1">{c.value}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TeacherCoursesPage() {
+  const { space, loading: spaceLoading } = useTeacherSpace();
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [studyYears, setStudyYears] = useState<StudyYear[]>([]);
+  const [title, setTitle] = useState('');
+  const [price, setPrice] = useState('0');
+  const [selectedYears, setSelectedYears] = useState<number[]>([]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const loadCourses = useCallback(async (spaceId: number) => {
+    const page = await apiRequest<PagedResult<Course>>(
+      `/api/teacher-spaces/${spaceId}/courses?pageNumber=1&pageSize=50`,
+    );
+    setCourses(page.items);
+  }, []);
+
+  useEffect(() => {
+    apiRequest<StudyYear[]>('/api/study-years', { skipAuth: true })
+      .then((data) => {
+        setStudyYears(data);
+        if (data.length > 0) setSelectedYears([data[0].studyYearId]);
+      })
+      .catch(() => setStudyYears([]));
+  }, []);
+
+  useEffect(() => {
+    if (space) {
+      loadCourses(space.teacherSpaceId).catch((err) =>
+        setError(err instanceof ApiError ? err.message : 'تعذر تحميل الكورسات.'),
+      );
+    }
+  }, [space, loadCourses]);
+
+  async function handleCreateCourse(e: FormEvent) {
+    e.preventDefault();
+    if (!space) return;
+    setError('');
+    setSaving(true);
+    try {
+      await apiRequest<{ courseId: number }>('/api/courses', {
+        method: 'POST',
+        body: JSON.stringify({
+          teacherSpaceId: space.teacherSpaceId,
+          title: title.trim(),
+          description: null,
+          originalPrice: Number(price),
+          studyYearIds: selectedYears,
+        }),
+      });
+      setTitle('');
+      setPrice('0');
+      await loadCourses(space.teacherSpaceId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إنشاء الكورس.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (spaceLoading) {
+    return <div className="py-12 text-center text-slate-500">جارٍ التحميل...</div>;
+  }
+
+  if (!space) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
+        أنشئ مساحتك التعليمية من تبويب «نظرة عامة» أولًا.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <form
+        onSubmit={handleCreateCourse}
+        className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+      >
+        <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+          <Plus className="h-5 w-5 text-blue-600" />
+          إضافة كورس جديد
+        </h2>
+        {error && (
+          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700">
+            {error}
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="عنوان الكورس"
+            className="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+          />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            required
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            placeholder="السعر"
+            className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {studyYears.map((y) => {
+            const active = selectedYears.includes(y.studyYearId);
+            return (
+              <button
+                key={y.studyYearId}
+                type="button"
+                onClick={() =>
+                  setSelectedYears((prev) =>
+                    prev.includes(y.studyYearId)
+                      ? prev.length > 1
+                        ? prev.filter((id) => id !== y.studyYearId)
+                        : prev
+                      : [...prev, y.studyYearId],
+                  )
+                }
+                className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                }`}
+              >
+                {y.name}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+        >
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+          إنشاء الكورس
+        </button>
+      </form>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {courses.map((course) => (
+          <div key={course.courseId} className="bg-white rounded-2xl border border-slate-200 p-5">
+            <div className="flex items-start justify-between gap-2 mb-2">
+              <h3 className="font-extrabold text-slate-900">{course.title}</h3>
+              <span
+                className={`text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                  course.isPublished
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-amber-50 text-amber-700'
+                }`}
+              >
+                {course.isPublished ? 'منشور' : 'مسودة'}
+              </span>
+            </div>
+            <p className="text-sm font-bold text-blue-600">{course.originalPrice} ج.م</p>
+          </div>
+        ))}
+        {courses.length === 0 && (
+          <div className="col-span-full bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+            لا توجد كورسات بعد. أضف أول كورس من النموذج أعلاه.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TeacherPostsPage() {
+  const { space, loading: spaceLoading } = useTeacherSpace();
+  const [posts, setPosts] = useState<TeacherPost[]>([]);
+  const [content, setContent] = useState('');
+  const [audience, setAudience] = useState<'Both' | 'OnlineOnly' | 'OfflineOnly'>('Both');
+  const [saving, setSaving] = useState(false);
+
+  const loadPosts = useCallback(async (spaceId: number) => {
+    const page = await apiRequest<PagedResult<TeacherPost>>(
+      `/api/teacher-spaces/${spaceId}/posts?pageNumber=1&pageSize=50`,
+    );
+    setPosts(page.items);
+  }, []);
+
+  useEffect(() => {
+    if (space) {
+      void loadPosts(space.teacherSpaceId);
+    }
+  }, [space, loadPosts]);
+
+  async function handlePublish(e: FormEvent) {
+    e.preventDefault();
+    if (!space) return;
+    setSaving(true);
+    try {
+      await apiRequest(`/api/teacher-spaces/${space.teacherSpaceId}/posts`, {
+        method: 'POST',
+        body: JSON.stringify({ content: content.trim(), audience }),
+      });
+      setContent('');
+      await loadPosts(space.teacherSpaceId);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (spaceLoading) return <div className="py-12 text-center text-slate-500">جارٍ التحميل...</div>;
+  if (!space) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
+        أنشئ مساحتك التعليمية من تبويب «نظرة عامة» أولًا.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <form
+        onSubmit={handlePublish}
+        className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+      >
+        <h2 className="text-lg font-extrabold text-slate-900">بوست جديد للطلاب</h2>
+        <textarea
+          required
+          rows={3}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder="اكتب إعلانًا أو تنبيهًا للطلاب..."
+          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <select
+            value={audience}
+            onChange={(e) => setAudience(e.target.value as 'Both' | 'OnlineOnly' | 'OfflineOnly')}
+            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
+          >
+            <option value="Both">جميع الطلاب (أونلاين وأوفلاين)</option>
+            <option value="OnlineOnly">طلاب الأونلاين فقط</option>
+            <option value="OfflineOnly">طلاب الأوفلاين فقط</option>
+          </select>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            نشر
+          </button>
+        </div>
+      </form>
+
+      <div className="space-y-3">
+        {posts.map((post) => (
+          <div key={post.teacherPostId} className="bg-white rounded-2xl border border-slate-200 p-5">
+            <p className="text-sm text-slate-800 whitespace-pre-wrap">{post.content}</p>
+            <div className="mt-3 text-xs text-slate-500">الجمهور: {post.audience}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function TeacherDashboard() {
+  return (
+    <AppShell title="لوحة المعلم" subtitle="إدارة المساحة والكورسات والطلاب" navItems={navItems}>
+      <Routes>
+        <Route index element={<TeacherOverview />} />
+        <Route path="courses" element={<TeacherCoursesPage />} />
+        <Route path="posts" element={<TeacherPostsPage />} />
+        <Route path="profile" element={<ProfilePage />} />
+      </Routes>
+    </AppShell>
+  );
+}
