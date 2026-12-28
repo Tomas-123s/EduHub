@@ -19,6 +19,7 @@ public class AdminSubscriptionsController : ControllerBase
     private readonly TeacherSubscriptionPaymentService _paymentService;
     private readonly QuotaService _quotaService;
     private readonly ApiAccessHelper _accessHelper;
+    private readonly AppCacheHelper _cache;
 
     public AdminSubscriptionsController(
         DatabaseConnectionFactory connectionFactory,
@@ -26,7 +27,8 @@ public class AdminSubscriptionsController : ControllerBase
         TeacherSubscriptionService subscriptionService,
         TeacherSubscriptionPaymentService paymentService,
         QuotaService quotaService,
-        ApiAccessHelper accessHelper)
+        ApiAccessHelper accessHelper,
+        AppCacheHelper cache)
     {
         _connectionFactory = connectionFactory;
         _planService = planService;
@@ -34,12 +36,18 @@ public class AdminSubscriptionsController : ControllerBase
         _paymentService = paymentService;
         _quotaService = quotaService;
         _accessHelper = accessHelper;
+        _cache = cache;
     }
 
     [HttpGet("/api/plans")]
     public async Task<ActionResult<List<TeacherPlan>>> GetPlans(CancellationToken cancellationToken)
     {
-        return Ok(await _planService.GetAllAsync(_connectionFactory, cancellationToken));
+        List<TeacherPlan> plans = await _cache.GetOrCreateAsync(
+            _cache.PlansKey,
+            TimeSpan.FromMinutes(10),
+            () => _planService.GetAllAsync(_connectionFactory, cancellationToken));
+
+        return Ok(plans);
     }
 
     [HttpPost("/api/admin/plans")]
@@ -61,6 +69,7 @@ public class AdminSubscriptionsController : ControllerBase
             request.IsActive,
             cancellationToken);
 
+        _cache.InvalidatePlans();
         return StatusCode(StatusCodes.Status201Created, new { teacherPlanId = id });
     }
 
@@ -85,6 +94,7 @@ public class AdminSubscriptionsController : ControllerBase
             request.IsActive,
             cancellationToken);
 
+        if (updated) _cache.InvalidatePlans();
         return updated ? NoContent() : NotFound(new { error = "Plan not found." });
     }
 
@@ -102,6 +112,7 @@ public class AdminSubscriptionsController : ControllerBase
             request.IsActive,
             cancellationToken);
 
+        if (updated) _cache.InvalidatePlans();
         return updated ? NoContent() : NotFound(new { error = "Plan not found." });
     }
 

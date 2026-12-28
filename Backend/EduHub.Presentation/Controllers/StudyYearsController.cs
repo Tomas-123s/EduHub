@@ -1,6 +1,7 @@
 using EduHub.Business;
 using EduHub.Data;
 using EduHub.Data.Models;
+using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,20 +13,27 @@ public class StudyYearsController : ControllerBase
 {
     private readonly DatabaseConnectionFactory _connectionFactory;
     private readonly StudyYearService _studyYearService;
+    private readonly AppCacheHelper _cache;
 
     public StudyYearsController(
         DatabaseConnectionFactory connectionFactory,
-        StudyYearService studyYearService)
+        StudyYearService studyYearService,
+        AppCacheHelper cache)
     {
         _connectionFactory = connectionFactory;
         _studyYearService = studyYearService;
+        _cache = cache;
     }
 
     [HttpGet]
     [AllowAnonymous]
     public async Task<ActionResult<List<StudyYear>>> GetAll(CancellationToken cancellationToken)
     {
-        List<StudyYear> years = await _studyYearService.GetAllAsync(_connectionFactory, cancellationToken);
+        List<StudyYear> years = await _cache.GetOrCreateAsync(
+            _cache.StudyYearsKey,
+            TimeSpan.FromHours(24),
+            () => _studyYearService.GetAllAsync(_connectionFactory, cancellationToken));
+
         return Ok(years);
     }
 

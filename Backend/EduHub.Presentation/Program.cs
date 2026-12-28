@@ -65,7 +65,9 @@ builder.Services.AddScoped<AssessmentAttemptService>();
 builder.Services.AddScoped<TeacherPostService>();
 builder.Services.AddScoped<ReceiptImageCleanupService>();
 
-// Presentation helpers & background cleanup worker.
+// Presentation helpers, in-memory cache, & background cleanup worker.
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<AppCacheHelper>();
 builder.Services.AddScoped<ApiAccessHelper>();
 builder.Services.AddHostedService<ReceiptImageCleanupWorker>();
 

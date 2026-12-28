@@ -18,19 +18,22 @@ public class TeacherSpacesController : ControllerBase
     private readonly SpaceBlockingService _blockingService;
     private readonly StudentPromotionService _promotionService;
     private readonly ApiAccessHelper _accessHelper;
+    private readonly AppCacheHelper _cache;
 
     public TeacherSpacesController(
         DatabaseConnectionFactory connectionFactory,
         TeacherSpaceService teacherSpaceService,
         SpaceBlockingService blockingService,
         StudentPromotionService promotionService,
-        ApiAccessHelper accessHelper)
+        ApiAccessHelper accessHelper,
+        AppCacheHelper cache)
     {
         _connectionFactory = connectionFactory;
         _teacherSpaceService = teacherSpaceService;
         _blockingService = blockingService;
         _promotionService = promotionService;
         _accessHelper = accessHelper;
+        _cache = cache;
     }
 
     [HttpGet]
@@ -48,7 +51,12 @@ public class TeacherSpacesController : ControllerBase
         [FromQuery] string? search = null,
         CancellationToken cancellationToken = default)
     {
-        return Ok(await _teacherSpaceService.BrowseActiveAsync(_connectionFactory, search, cancellationToken));
+        List<TeacherSpaceSummary> items = await _cache.GetOrCreateAsync(
+            _cache.SpacesBrowseKey(search),
+            TimeSpan.FromMinutes(2),
+            () => _teacherSpaceService.BrowseActiveAsync(_connectionFactory, search, cancellationToken));
+
+        return Ok(items);
     }
 
     [HttpGet("{teacherSpaceId:long}/image")]
@@ -57,12 +65,17 @@ public class TeacherSpacesController : ControllerBase
         long teacherSpaceId,
         CancellationToken cancellationToken)
     {
-        var image = await _teacherSpaceService.GetTeacherImageAsync(_connectionFactory, teacherSpaceId, cancellationToken);
+        var image = await _cache.GetOrCreateAsync(
+            _cache.SpaceImageKey(teacherSpaceId),
+            TimeSpan.FromMinutes(30),
+            async () => await _teacherSpaceService.GetTeacherImageAsync(_connectionFactory, teacherSpaceId, cancellationToken));
+
         if (image is null)
         {
             return NotFound();
         }
 
+        Response.Headers.CacheControl = "public, max-age=1800";
         return File(image.Value.Data, image.Value.ContentType);
     }
 
@@ -83,6 +96,11 @@ public class TeacherSpacesController : ControllerBase
             file.ContentType,
             file.FileName,
             cancellationToken);
+
+        if (updated)
+        {
+            _cache.InvalidateSpaceImage(teacherSpaceId);
+        }
 
         return updated ? NoContent() : NotFound(new { error = "TeacherSpace not found." });
     }
@@ -122,6 +140,7 @@ public class TeacherSpacesController : ControllerBase
             request.Name,
             cancellationToken);
 
+        _cache.InvalidateSpaces();
         return CreatedAtAction(nameof(GetById), new { teacherSpaceId = id }, new { teacherSpaceId = id });
     }
 
@@ -139,6 +158,7 @@ public class TeacherSpacesController : ControllerBase
             request.Name,
             cancellationToken);
 
+        if (updated) _cache.InvalidateSpaces();
         return updated ? NoContent() : NotFound(new { error = "TeacherSpace not found." });
     }
 
@@ -171,6 +191,7 @@ public class TeacherSpacesController : ControllerBase
             request.Details,
             cancellationToken);
 
+        _cache.InvalidateSpaces();
         return StatusCode(StatusCodes.Status201Created, new { spaceBlockingReasonId = reasonId });
     }
 
@@ -191,6 +212,7 @@ public class TeacherSpacesController : ControllerBase
             request.ResolutionNote,
             cancellationToken);
 
+        if (resolved) _cache.InvalidateSpaces();
         return resolved ? NoContent() : NotFound(new { error = "Blocking reason not found." });
     }
 
