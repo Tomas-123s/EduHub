@@ -37,6 +37,34 @@ export interface StudyYear {
   nextStudyYearId: number | null;
 }
 
+export interface AcademicYear {
+  academicYearId: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  preservationGracePeriodDays: number;
+  preservationPrice: number | null;
+  isPreservationActive: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Role {
+  roleId: number;
+  name: string;
+  scope: 'Global' | 'TeacherSpace';
+  description: string | null;
+  isActive: boolean;
+}
+
+export interface Permission {
+  permissionId: number;
+  permissionKey: string;
+  scope: 'Global' | 'TeacherSpace';
+  description: string | null;
+}
+
 export interface TeacherSpace {
   teacherSpaceId: number;
   ownerPersonId: number;
@@ -44,6 +72,26 @@ export interface TeacherSpace {
   status: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TeacherSpaceStatusHistory {
+  teacherSpaceStatusHistoryId: number;
+  teacherSpaceId: number;
+  previousStatus: string | null;
+  newStatus: string;
+  reason: string | null;
+  changedByPersonId: number | null;
+  changedAt: string;
+}
+
+export interface SpaceMember {
+  spaceMemberId: number;
+  teacherSpaceId: number;
+  personId: number;
+  roleId: number;
+  status: string;
+  joinedAt: string;
+  endedAt: string | null;
 }
 
 export interface Course {
@@ -56,6 +104,136 @@ export interface Course {
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CourseSection {
+  courseSectionId: number;
+  courseId: number;
+  title: string;
+  description: string | null;
+  sortOrder: number;
+}
+
+export interface Lesson {
+  lessonId: number;
+  courseSectionId: number;
+  title: string;
+  description: string | null;
+  sortOrder: number;
+  isPublished: boolean;
+  availableAt: string | null;
+}
+
+export interface Video {
+  videoId: number;
+  lessonId: number;
+  title: string;
+  providerVideoId: string | null;
+  processingStatus: string;
+  providerStorageGB: number | null;
+  deleteRequestedAt: string | null;
+  lastDeleteError: string | null;
+  deletedAt: string | null;
+}
+
+export interface CourseEnrollment {
+  courseEnrollmentId: number;
+  courseId: number;
+  spaceMemberId: number;
+  mode: 'Online' | 'Offline';
+  status: string;
+  enrolledAt: string;
+  activatedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface Discount {
+  discountId: number;
+  teacherSpaceId: number;
+  name: string;
+  discountType: 'Fixed' | 'Percentage';
+  discountValue: number;
+  startsAt: string;
+  expiresAt: string | null;
+  isActive: boolean;
+}
+
+export interface ReceiptMetadataResponse {
+  receiptId: number;
+  imageContentType: string | null;
+  originalFileName: string | null;
+  status: string;
+  submittedAt: string;
+  reviewedByPersonId: number | null;
+  reviewerNameSnapshot: string | null;
+  reviewedAt: string | null;
+  reviewNotes: string | null;
+  imageDeleteAfter: string | null;
+  imageDeletedAt: string | null;
+  hasImageData: boolean;
+}
+
+export interface Assessment {
+  assessmentId: number;
+  courseId: number;
+  title: string;
+  description: string | null;
+  assessmentType: 'Exam' | 'Assignment';
+  isPublished: boolean;
+  maximumAttempts: number;
+  timeLimitMinutes: number | null;
+  randomizeQuestions: boolean;
+  randomizeOptions: boolean;
+  availableAt: string | null;
+  closedAt: string | null;
+  correctAnswersRevealedAt: string | null;
+  correctAnswersRevealedByPersonId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssessmentQuestion {
+  assessmentQuestionId: number;
+  assessmentId: number;
+  questionType: 'MultipleChoice' | 'TrueFalse' | 'Essay';
+  questionText: string;
+  sortOrder: number;
+  maximumMarks: number;
+  trueFalseCorrectAnswer: boolean | null;
+}
+
+export interface AssessmentQuestionOption {
+  assessmentQuestionOptionId: number;
+  assessmentQuestionId: number;
+  optionText: string;
+  sortOrder: number;
+  isCorrect: boolean;
+}
+
+export interface AssessmentAttempt {
+  assessmentAttemptId: number;
+  assessmentId: number;
+  courseEnrollmentId: number;
+  status: string;
+  gradingStatus: string;
+  startedAt: string;
+  submittedAt: string | null;
+  totalEarnedMarks: number | null;
+  totalMaximumMarks: number | null;
+}
+
+export interface StudentAnswer {
+  studentAnswerId: number;
+  assessmentAttemptId: number;
+  assessmentQuestionId: number;
+  selectedOptionId: number | null;
+  booleanAnswer: boolean | null;
+  essayText: string | null;
+  isCorrect: boolean | null;
+  earnedMarks: number | null;
+  gradedByPersonId: number | null;
+  gradedAt: string | null;
+  feedback: string | null;
 }
 
 export interface PagedResult<T> {
@@ -88,6 +266,15 @@ export interface TeacherPlan {
   isActive: boolean;
 }
 
+export interface TeacherSubscription {
+  teacherSubscriptionId: number;
+  teacherSpaceId: number;
+  teacherPlanId: number;
+  startedAt: string;
+  endsAt: string;
+  status: string;
+}
+
 export interface QuotaUsage {
   students: number;
   maxStudents: number | null;
@@ -106,4 +293,52 @@ export interface SpaceBlockingReason {
   details: string | null;
   createdAt: string;
   resolvedAt: string | null;
+}
+
+export interface CourseCommissionSetting {
+  courseCommissionSettingId: number;
+  courseId: number;
+  commissionType: 'Percentage' | 'FixedPerStudent';
+  commissionValue: number;
+  effectiveFrom: string;
+}
+
+export interface MonthlyCommissionStatement {
+  monthlyCommissionStatementId: number;
+  teacherSpaceId: number;
+  billingYear: number;
+  billingMonth: number;
+  totalAmount: number;
+  status: string;
+  dueAt: string;
+  generatedAt: string;
+}
+
+export interface MonthlyCourseDue {
+  monthlyCourseDueId: number;
+  monthlyCommissionStatementId: number;
+  courseIdSnapshot: number;
+  courseTitleSnapshot: string;
+  countedStudentsCount: number;
+  amountDue: number;
+}
+
+export interface SpacePreservationRecord {
+  spacePreservationRecordId: number;
+  teacherSpaceId: number;
+  academicYearId: number;
+  status: string;
+  amountDue: number;
+  graceEndsAt: string;
+  preservedAt: string | null;
+}
+
+export interface StudentStudyYearHistory {
+  studentStudyYearHistoryId: number;
+  studentPersonId: number;
+  academicYearId: number;
+  fromStudyYearId: number;
+  toStudyYearId: number | null;
+  changeReason: string;
+  changedAt: string;
 }

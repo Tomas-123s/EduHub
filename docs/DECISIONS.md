@@ -57,3 +57,22 @@ This file records user-approved clarifications to `BRD.md`. If the original BRD 
 - TeacherSpace deletion is staged and respects annual preservation and the grace period. Retain required financial and historical records, including snapshots of relevant names, identifiers, amounts, and dates. Deleting one space must not delete another space's data.
 - Do not add a generic `SystemSettings` table in V1. Store each setting with its relevant feature.
 - In TeacherSpace authorization, role permissions are the base; individual Allow adds a permission; individual Deny overrides role and Allow. PlatformAdmin permissions are separate. Check every protected API operation on the server.
+
+## Authentication tokens (approved update)
+
+- Access JWT expires after **15 minutes** (`Jwt:ExpiryMinutes = 15`).
+- Refresh tokens are enabled with a **7-day** default lifetime (`Jwt:RefreshTokenExpiryDays = 7`).
+- Store only the **SHA-256 hash** of each refresh token in `dbo.RefreshTokens`. Rotate refresh tokens atomically on every `/api/auth/refresh` call and revoke them on `/api/auth/logout`.
+
+## V1 Roles and Permissions seed
+
+- Global role: `PlatformAdmin`.
+- TeacherSpace roles: `Student`, `Assistant` (no default permissions for `Assistant`).
+- Seeded TeacherSpace permission keys: `courses.manage`, `content.manage`, `videos.manage`, `enrollments.manage`, `payments.review`, `discounts.manage`, `assessments.manage`, `assessments.grade`, `posts.manage`, `members.manage`.
+
+## Frontend decisions
+
+- Stack: **React + TypeScript + Vite + Tailwind CSS + React Router**.
+- Language and direction: **Arabic (`RTL`, `dir="rtl"`, `lang="ar"`)** with Cairo font.
+- Visual identity: light theme with blue/teal palette and custom `EduHub` SVG logo (`Frontend/public/eduhub-logo.svg`).
+- Frontend calls the real ASP.NET Core API (with automatic refresh on `401`) and never uses fake data or stores secrets.

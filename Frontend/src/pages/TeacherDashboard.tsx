@@ -2,16 +2,24 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   BookOpen,
+  ClipboardCheck,
+  CreditCard,
   LayoutDashboard,
   Loader2,
   MessageSquare,
   Plus,
+  Tag,
   User,
   Users,
 } from 'lucide-react';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
+import { TeacherCourseDetailPage } from './teacher/TeacherCourseDetailPage';
+import { TeacherDiscountsPage } from './teacher/TeacherDiscountsPage';
+import { TeacherMembersPage } from './teacher/TeacherMembersPage';
+import { TeacherPaymentsPage } from './teacher/TeacherPaymentsPage';
+import { TeacherAssessmentsPage } from './teacher/TeacherAssessmentsPage';
 import { apiRequest, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type {
@@ -26,6 +34,10 @@ import type {
 const navItems: NavItem[] = [
   { label: 'نظرة عامة', to: '/teacher', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
   { label: 'الكورسات', to: '/teacher/courses', icon: <BookOpen className="h-4 w-4" /> },
+  { label: 'الخصومات', to: '/teacher/discounts', icon: <Tag className="h-4 w-4" /> },
+  { label: 'المدفوعات والإيصالات', to: '/teacher/payments', icon: <CreditCard className="h-4 w-4" /> },
+  { label: 'الامتحانات والتصحيح', to: '/teacher/assessments', icon: <ClipboardCheck className="h-4 w-4" /> },
+  { label: 'الأعضاء والمساعدون', to: '/teacher/members', icon: <Users className="h-4 w-4" /> },
   { label: 'البوستات', to: '/teacher/posts', icon: <MessageSquare className="h-4 w-4" /> },
   { label: 'الحساب الشخصي', to: '/teacher/profile', icon: <User className="h-4 w-4" /> },
 ];
@@ -61,12 +73,21 @@ function useTeacherSpace() {
     }
   }, [account?.accountType, load]);
 
-  return { space, setSpace, loading, error, reload: load };
+  return { space, loading, error, reload: load };
 }
 
-function TeacherOverview() {
+function TeacherOverview({
+  space,
+  loading,
+  error,
+  reload,
+}: {
+  space: TeacherSpace | null;
+  loading: boolean;
+  error: string;
+  reload: () => Promise<void>;
+}) {
   const { account } = useAuth();
-  const { space, loading, error, reload } = useTeacherSpace();
   const [quota, setQuota] = useState<QuotaUsage | null>(null);
   const [spaceName, setSpaceName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -111,8 +132,7 @@ function TeacherOverview() {
       <div className="bg-white rounded-2xl border border-slate-200 p-8">
         <h2 className="text-xl font-extrabold text-slate-900 mb-2">مساحة المساعد</h2>
         <p className="text-sm text-slate-600">
-          تظهر لك الأدوات والإجراءات المسموح بها فقط داخل المساحات التي أضافك إليها المعلم حسب
-          صلاحياتك.
+          تُطبَّق صلاحياتك من السيرفر تلقائيًا حسب الصلاحيات التي منحها لك المعلم (Allow / Deny).
         </p>
       </div>
     );
@@ -207,8 +227,7 @@ function TeacherOverview() {
   );
 }
 
-function TeacherCoursesPage() {
-  const { space, loading: spaceLoading } = useTeacherSpace();
+function TeacherCoursesPage({ space, loading }: { space: TeacherSpace | null; loading: boolean }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [studyYears, setStudyYears] = useState<StudyYear[]>([]);
   const [title, setTitle] = useState('');
@@ -267,10 +286,7 @@ function TeacherCoursesPage() {
     }
   }
 
-  if (spaceLoading) {
-    return <div className="py-12 text-center text-slate-500">جارٍ التحميل...</div>;
-  }
-
+  if (loading) return <div className="py-12 text-center text-slate-500">جارٍ التحميل...</div>;
   if (!space) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
@@ -353,7 +369,11 @@ function TeacherCoursesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {courses.map((course) => (
-          <div key={course.courseId} className="bg-white rounded-2xl border border-slate-200 p-5">
+          <Link
+            key={course.courseId}
+            to={`/teacher/courses/${course.courseId}`}
+            className="bg-white rounded-2xl border border-slate-200 p-5 hover:border-blue-300 hover:shadow-sm transition-all block"
+          >
             <div className="flex items-start justify-between gap-2 mb-2">
               <h3 className="font-extrabold text-slate-900">{course.title}</h3>
               <span
@@ -367,7 +387,8 @@ function TeacherCoursesPage() {
               </span>
             </div>
             <p className="text-sm font-bold text-blue-600">{course.originalPrice} ج.م</p>
-          </div>
+            <p className="text-xs text-slate-500 mt-2">اضغط لإدارة الأقسام والدروس والفيديوهات</p>
+          </Link>
         ))}
         {courses.length === 0 && (
           <div className="col-span-full bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
@@ -379,8 +400,7 @@ function TeacherCoursesPage() {
   );
 }
 
-function TeacherPostsPage() {
-  const { space, loading: spaceLoading } = useTeacherSpace();
+function TeacherPostsPage({ space, loading }: { space: TeacherSpace | null; loading: boolean }) {
   const [posts, setPosts] = useState<TeacherPost[]>([]);
   const [content, setContent] = useState('');
   const [audience, setAudience] = useState<'Both' | 'OnlineOnly' | 'OfflineOnly'>('Both');
@@ -415,7 +435,7 @@ function TeacherPostsPage() {
     }
   }
 
-  if (spaceLoading) return <div className="py-12 text-center text-slate-500">جارٍ التحميل...</div>;
+  if (loading) return <div className="py-12 text-center text-slate-500">جارٍ التحميل...</div>;
   if (!space) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
@@ -473,12 +493,22 @@ function TeacherPostsPage() {
 }
 
 export function TeacherDashboard() {
+  const { space, loading, error, reload } = useTeacherSpace();
+
   return (
     <AppShell title="لوحة المعلم" subtitle="إدارة المساحة والكورسات والطلاب" navItems={navItems}>
       <Routes>
-        <Route index element={<TeacherOverview />} />
-        <Route path="courses" element={<TeacherCoursesPage />} />
-        <Route path="posts" element={<TeacherPostsPage />} />
+        <Route
+          index
+          element={<TeacherOverview space={space} loading={loading} error={error} reload={reload} />}
+        />
+        <Route path="courses" element={<TeacherCoursesPage space={space} loading={loading} />} />
+        <Route path="courses/:courseId" element={<TeacherCourseDetailPage />} />
+        <Route path="discounts" element={<TeacherDiscountsPage space={space} />} />
+        <Route path="payments" element={<TeacherPaymentsPage />} />
+        <Route path="assessments" element={<TeacherAssessmentsPage />} />
+        <Route path="members" element={<TeacherMembersPage space={space} />} />
+        <Route path="posts" element={<TeacherPostsPage space={space} loading={loading} />} />
         <Route path="profile" element={<ProfilePage />} />
       </Routes>
     </AppShell>

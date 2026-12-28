@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, ClipboardCheck, GraduationCap, MessageSquare, User } from 'lucide-react';
-import { Routes, Route } from 'react-router-dom';
+import { BookOpen, ClipboardCheck, GraduationCap, MessageSquare, Search, User } from 'lucide-react';
+import { Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
+import { StudentSpacesPage } from './student/StudentSpacesPage';
+import { StudentEnrollmentsPage } from './student/StudentEnrollmentsPage';
+import { StudentAssessmentPage } from './student/StudentAssessmentPage';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { StudyYear } from '../types/api';
 
 const navItems: NavItem[] = [
   { label: 'نظرة عامة', to: '/student', icon: <GraduationCap className="h-4 w-4" />, end: true },
+  { label: 'استكشاف مساحات المعلمين', to: '/student/spaces', icon: <Search className="h-4 w-4" /> },
+  { label: 'كورساتي وامتحاناتي', to: '/student/enrollments', icon: <BookOpen className="h-4 w-4" /> },
   { label: 'الحساب الشخصي', to: '/student/profile', icon: <User className="h-4 w-4" /> },
 ];
 
@@ -37,7 +42,7 @@ function StudentOverview() {
     },
     {
       label: 'الامتحانات والواجبات',
-      value: 'حسب مساحاتك',
+      value: 'حسب كورساتك',
       icon: <ClipboardCheck className="h-5 w-5 text-indigo-600" />,
       bg: 'bg-indigo-50',
     },
@@ -54,7 +59,8 @@ function StudentOverview() {
       <div className="rounded-2xl bg-gradient-to-l from-blue-600 to-teal-600 text-white p-6 sm:p-8 shadow-sm">
         <h2 className="text-xl sm:text-2xl font-extrabold mb-1.5">أهلاً بك في مساحة الطالب</h2>
         <p className="text-sm text-blue-50/95">
-          تابع كورساتك المسجّل فيها، حالة إيصالات الدفع، امتحاناتك وواجباتك، وآخر إعلانات معلميك.
+          استكشف مساحات المعلمين، سجّل في الكورسات (أونلاين / أوفلاين)، ارفع إيصال الدفع، وحل
+          امتحاناتك وواجباتك بسهولة.
         </p>
       </div>
 
@@ -92,6 +98,9 @@ export function StudentDashboard() {
     <AppShell title="لوحة الطالب" subtitle="متابعة الكورسات والامتحانات" navItems={navItems}>
       <Routes>
         <Route index element={<StudentOverview />} />
+        <Route path="spaces" element={<StudentSpacesPage />} />
+        <Route path="enrollments" element={<StudentEnrollmentsPage />} />
+        <Route path="assessments/:assessmentId" element={<StudentAssessmentPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Routes>
     </AppShell>

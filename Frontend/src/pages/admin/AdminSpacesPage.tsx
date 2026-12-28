@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { apiRequest, ApiError } from '../../api/client';
+import { AlertBanner } from '../../components/AlertBanner';
+import { StatusBadge } from '../../components/StatusBadge';
+import type { PagedResult, SpaceBlockingReason, TeacherSpace } from '../../types/api';
+
+export function AdminSpacesPage() {
+  const [spaces, setSpaces] = useState<PagedResult<TeacherSpace> | null>(null);
+  const [selectedSpaceId, setSelectedSpaceId] = useState<number | null>(null);
+  const [reasons, setReasons] = useState<SpaceBlockingReason[]>([]);
+  const [reasonType, setReasonType] = useState('UnpaidCommission');
+  const [details, setDetails] = useState('');
+  const [limitType, setLimitType] = useState('MaxStudents');
+  const [overrideMode, setOverrideMode] = useState<'Limit' | 'Unlimited'>('Limit');
+  const [overrideValue, setOverrideValue] = useState('500');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const loadSpaces = useCallback(async () => {
+    try {
+      const data = await apiRequest<PagedResult<TeacherSpace>>(
+        '/api/teacher-spaces?pageNumber=1&pageSize=50',
+      );
+      setSpaces(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تحميل المساحات.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSpaces();
+  }, [loadSpaces]);
+
+  async function handleSelect(spaceId: number) {
+    setSelectedSpaceId(spaceId);
+    try {
+      const data = await apiRequest<SpaceBlockingReason[]>(
+        `/api/teacher-spaces/${spaceId}/blocking-reasons`,
+      );
+      setReasons(data);
+    } catch {
+      setReasons([]);
+    }
+  }
+
+  async function handleAddReason(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedSpaceId) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/teacher-spaces/${selectedSpaceId}/blocking-reasons`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reasonType,
+          details: details.trim() || null,
+        }),
+      });
+      setDetails('');
+      setSuccess('تم إضافة سبب حظر للمساحة.');
+      await handleSelect(selectedSpaceId);
+      await loadSpaces();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إضافة سبب الحظر.');
+    }
+  }
+
+  async function handleResolve(reasonId: number) {
+    if (!selectedSpaceId) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/teacher-spaces/blocking-reasons/${reasonId}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ newStatus: 'Resolved', resolutionNote: 'تم الحل بواسطة الإدارة' }),
+      });
+      setSuccess('تم حل سبب الحظر.');
+      await handleSelect(selectedSpaceId);
+      await loadSpaces();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حل سبب الحظر.');
+    }
+  }
+
+  async function handleQuotaOverride(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedSpaceId) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/admin/teacher-spaces/${selectedSpaceId}/quota-override`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          limitType,
+          overrideMode,
+          overrideValue: overrideMode === 'Unlimited' ? null : Number(overrideValue),
+        }),
+      });
+      setSuccess('تم حفظ تعديل الحصة (Quota Override).');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حفظ تعديل الحصة.');
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <AlertBanner type="error" message={error} />
+      <AlertBanner type="success" message={success} />
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-6">
+        <h2 className="text-lg font-extrabold text-slate-900 mb-4">مساحات المعلمين</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-right">
+            <thead className="text-xs text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 px-3">#</th>
+                <th className="py-2.5 px-3">الاسم</th>
+                <th className="py-2.5 px-3">المالك</th>
+                <th className="py-2.5 px-3">الحالة</th>
+                <th className="py-2.5 px-3">إدارة</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(spaces?.items ?? []).map((s) => (
+                <tr key={s.teacherSpaceId}>
+                  <td className="py-3 px-3 font-bold">{s.teacherSpaceId}</td>
+                  <td className="py-3 px-3 font-bold text-slate-900">{s.name}</td>
+                  <td className="py-3 px-3">{s.ownerPersonId}</td>
+                  <td className="py-3 px-3">
+                    <StatusBadge status={s.status} />
+                  </td>
+                  <td className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleSelect(s.teacherSpaceId)}
+                      className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      تفاصيل / حظر / حصص
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {selectedSpaceId && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900">
+              أسباب حظر المساحة #{selectedSpaceId}
+            </h3>
+            <form onSubmit={handleAddReason} className="space-y-3">
+              <select
+                value={reasonType}
+                onChange={(e) => setReasonType(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
+              >
+                <option value="UnpaidCommission">عمولة غير مدفوعة</option>
+                <option value="ExpiredSubscription">اشتراك منتهٍ</option>
+                <option value="UnpaidPreservation">رسوم حفظ سنوي غير مدفوعة</option>
+                <option value="ManualAdminBlock">حظر إداري يدوي</option>
+              </select>
+              <input
+                type="text"
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+                placeholder="تفاصيل إضافية"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-blue-600"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-rose-600 text-white px-4 py-2 text-sm font-bold hover:bg-rose-700 cursor-pointer"
+              >
+                إضافة سبب حظر
+              </button>
+            </form>
+
+            <div className="space-y-2 pt-2">
+              {reasons.map((r) => (
+                <div
+                  key={r.spaceBlockingReasonId}
+                  className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-rose-800">{r.reasonType}</div>
+                    {r.details && <div className="text-rose-700">{r.details}</div>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleResolve(r.spaceBlockingReasonId)}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+                  >
+                    حل السبب
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleQuotaOverride}
+            className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+          >
+            <h3 className="text-base font-extrabold text-slate-900">
+              تعديل الحصص (Quota Override) للمساحة #{selectedSpaceId}
+            </h3>
+            <select
+              value={limitType}
+              onChange={(e) => setLimitType(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
+            >
+              <option value="MaxStudents">MaxStudents</option>
+              <option value="MaxCourses">MaxCourses</option>
+              <option value="MaxVideos">MaxVideos</option>
+              <option value="MaxStorageGB">MaxStorageGB</option>
+            </select>
+            <select
+              value={overrideMode}
+              onChange={(e) => setOverrideMode(e.target.value as 'Limit' | 'Unlimited')}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
+            >
+              <option value="Limit">حد رقمي</option>
+              <option value="Unlimited">غير محدود</option>
+            </select>
+            {overrideMode === 'Limit' && (
+              <input
+                type="number"
+                min="0"
+                value={overrideValue}
+                onChange={(e) => setOverrideValue(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            )}
+            <button
+              type="submit"
+              className="rounded-xl bg-blue-600 text-white px-5 py-2 text-sm font-bold hover:bg-blue-700 cursor-pointer"
+            >
+              حفظ التعديل
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,13 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Building2, CreditCard, LayoutDashboard, Shield, User } from 'lucide-react';
+import {
+  Archive,
+  Building2,
+  Calendar,
+  CreditCard,
+  LayoutDashboard,
+  Percent,
+  Shield,
+  User,
+} from 'lucide-react';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
+import { AdminSpacesPage } from './admin/AdminSpacesPage';
+import { AdminPlansPage } from './admin/AdminPlansPage';
+import { AdminRolesPage } from './admin/AdminRolesPage';
+import { AdminAcademicPage } from './admin/AdminAcademicPage';
+import { AdminCommissionsPage } from './admin/AdminCommissionsPage';
+import { AdminPreservationPage } from './admin/AdminPreservationPage';
 import { apiRequest } from '../api/client';
 import type { PagedResult, TeacherPlan, TeacherSpace } from '../types/api';
 
 const navItems: NavItem[] = [
   { label: 'نظرة عامة', to: '/admin', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
+  { label: 'المساحات والحظر', to: '/admin/spaces', icon: <Building2 className="h-4 w-4" /> },
+  { label: 'الخطط والاشتراكات', to: '/admin/plans', icon: <CreditCard className="h-4 w-4" /> },
+  { label: 'العمولات الشهرية', to: '/admin/commissions', icon: <Percent className="h-4 w-4" /> },
+  { label: 'الحفظ السنوي', to: '/admin/preservation', icon: <Archive className="h-4 w-4" /> },
+  { label: 'السنوات الأكاديمية', to: '/admin/academic', icon: <Calendar className="h-4 w-4" /> },
+  { label: 'الأدوار والصلاحيات', to: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
   { label: 'الحساب الشخصي', to: '/admin/profile', icon: <User className="h-4 w-4" /> },
 ];
 
@@ -92,6 +113,12 @@ export function AdminDashboard() {
     <AppShell title="لوحة إدارة المنصة" subtitle="إدارة المعلمين والخطط والعمولات" navItems={navItems}>
       <Routes>
         <Route index element={<AdminOverview />} />
+        <Route path="spaces" element={<AdminSpacesPage />} />
+        <Route path="plans" element={<AdminPlansPage />} />
+        <Route path="commissions" element={<AdminCommissionsPage />} />
+        <Route path="preservation" element={<AdminPreservationPage />} />
+        <Route path="academic" element={<AdminAcademicPage />} />
+        <Route path="roles" element={<AdminRolesPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Routes>
     </AppShell>

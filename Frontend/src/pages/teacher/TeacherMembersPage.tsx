@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Loader2, UserPlus } from 'lucide-react';
+import { apiRequest, ApiError } from '../../api/client';
+import { AlertBanner } from '../../components/AlertBanner';
+import { StatusBadge } from '../../components/StatusBadge';
+import type { SpaceMember, TeacherSpace } from '../../types/api';
+
+const SPACE_PERMISSION_KEYS = [
+  'courses.manage',
+  'content.manage',
+  'videos.manage',
+  'enrollments.manage',
+  'payments.review',
+  'discounts.manage',
+  'assessments.manage',
+  'assessments.grade',
+  'posts.manage',
+  'members.manage',
+];
+
+interface Props {
+  space: TeacherSpace | null;
+}
+
+export function TeacherMembersPage({ space }: Props) {
+  const [members, setMembers] = useState<SpaceMember[]>([]);
+  const [personId, setPersonId] = useState('');
+  const [roleId, setRoleId] = useState('');
+  const [overrideMemberId, setOverrideMemberId] = useState('');
+  const [overridePermissionId, setOverridePermissionId] = useState('');
+  const [overrideEffect, setOverrideEffect] = useState<'Allow' | 'Deny'>('Allow');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const load = useCallback(async () => {
+    if (!space) return;
+    setLoading(true);
+    try {
+      const data = await apiRequest<SpaceMember[]>(
+        `/api/teacher-spaces/${space.teacherSpaceId}/members`,
+      );
+      setMembers(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تحميل الأعضاء.');
+    } finally {
+      setLoading(false);
+    }
+  }, [space]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function handleAddMember(e: FormEvent) {
+    e.preventDefault();
+    if (!space) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/teacher-spaces/${space.teacherSpaceId}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ personId: Number(personId), roleId: Number(roleId) }),
+      });
+      setPersonId('');
+      setRoleId('');
+      setSuccess('تم إضافة العضو للمساحة.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إضافة العضو.');
+    }
+  }
+
+  async function handleEndMember(spaceMemberId: number) {
+    if (!space) return;
+    setError('');
+    try {
+      await apiRequest(`/api/teacher-spaces/${space.teacherSpaceId}/members/${spaceMemberId}/end`, {
+        method: 'POST',
+        body: JSON.stringify({ newStatus: 'Removed' }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إنهاء العضوية.');
+    }
+  }
+
+  async function handleOverride(e: FormEvent) {
+    e.preventDefault();
+    if (!space) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(
+        `/api/teacher-spaces/${space.teacherSpaceId}/members/${Number(overrideMemberId)}/permissions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            permissionId: Number(overridePermissionId),
+            effect: overrideEffect,
+          }),
+        },
+      );
+      setSuccess('تم حفظ استثناء الصلاحية بنجاح.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حفظ استثناء الصلاحية.');
+    }
+  }
+
+  if (!space) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
+        أنشئ مساحتك التعليمية أولًا من تبويب «نظرة عامة».
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <AlertBanner type="error" message={error} />
+      <AlertBanner type="success" message={success} />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <form
+          onSubmit={handleAddMember}
+          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+        >
+          <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <UserPlus className="h-5 w-5 text-blue-600" />
+            إضافة طالب أو مساعد للمساحة
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="number"
+              required
+              value={personId}
+              onChange={(e) => setPersonId(e.target.value)}
+              placeholder="رقم الشخص (PersonId)"
+              className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+            />
+            <input
+              type="number"
+              required
+              value={roleId}
+              onChange={(e) => setRoleId(e.target.value)}
+              placeholder="رقم الدور (RoleId)"
+              className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 cursor-pointer"
+          >
+            إضافة العضو
+          </button>
+        </form>
+
+        <form
+          onSubmit={handleOverride}
+          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+        >
+          <h2 className="text-lg font-extrabold text-slate-900">صلاحيات المساعد (Allow / Deny)</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="number"
+              required
+              value={overrideMemberId}
+              onChange={(e) => setOverrideMemberId(e.target.value)}
+              placeholder="SpaceMemberId"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+            />
+            <input
+              type="number"
+              required
+              value={overridePermissionId}
+              onChange={(e) => setOverridePermissionId(e.target.value)}
+              placeholder="PermissionId"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+            />
+            <select
+              value={overrideEffect}
+              onChange={(e) => setOverrideEffect(e.target.value as 'Allow' | 'Deny')}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="Allow">سماح (Allow)</option>
+              <option value="Deny">منع (Deny)</option>
+            </select>
+          </div>
+          <p className="text-xs text-slate-500">
+            المفاتيح المتاحة: {SPACE_PERMISSION_KEYS.join(' • ')}
+          </p>
+          <button
+            type="submit"
+            className="rounded-xl bg-teal-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-teal-700 cursor-pointer"
+          >
+            حفظ الصلاحية
+          </button>
+        </form>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-6">
+        <h3 className="text-base font-extrabold text-slate-900 mb-4">الأعضاء الحاليون والسابقون</h3>
+        {loading ? (
+          <div className="flex items-center justify-center py-6 gap-2 text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            جارٍ التحميل...
+          </div>
+        ) : members.length === 0 ? (
+          <p className="text-sm text-slate-500">لا يوجد أعضاء مسجلون بعد.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-right">
+              <thead className="text-xs text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">SpaceMemberId</th>
+                  <th className="py-2.5 px-3">PersonId</th>
+                  <th className="py-2.5 px-3">RoleId</th>
+                  <th className="py-2.5 px-3">الحالة</th>
+                  <th className="py-2.5 px-3">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {members.map((m) => (
+                  <tr key={m.spaceMemberId}>
+                    <td className="py-3 px-3 font-bold">{m.spaceMemberId}</td>
+                    <td className="py-3 px-3">{m.personId}</td>
+                    <td className="py-3 px-3">{m.roleId}</td>
+                    <td className="py-3 px-3">
+                      <StatusBadge status={m.status} />
+                    </td>
+                    <td className="py-3 px-3">
+                      {m.status === 'Active' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleEndMember(m.spaceMemberId)}
+                          className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          إنهاء العضوية
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
