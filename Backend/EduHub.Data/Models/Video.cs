@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -35,57 +35,130 @@ public class Video
     /// <summary>
     /// Returns all rows from dbo.Videos ordered by primary key.
     /// </summary>
-    public static List<Video> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<Video>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<Video>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<Video>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT VideoId, LessonId, ProviderVideoId, Title, ProcessingStatus, ProviderStorageGB, CreatedAt, DeleteRequestedAt, DeleteAttemptCount, LastDeleteAttemptAt, LastDeleteError, DeletedAt
             FROM dbo.Videos
             ORDER BY VideoId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<Video> items = new List<Video>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapVideo(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static Video? GetById(DatabaseConnectionFactory connectionFactory, long videoId)
+    public static async Task<Video?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long videoId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, videoId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<Video?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long videoId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, videoId, cancellationToken);
+    }
+
+    private static async Task<Video?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long videoId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT VideoId, LessonId, ProviderVideoId, Title, ProcessingStatus, ProviderStorageGB, CreatedAt, DeleteRequestedAt, DeleteAttemptCount, LastDeleteAttemptAt, LastDeleteError, DeletedAt
             FROM dbo.Videos
             WHERE VideoId = @VideoId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@VideoId", SqlDbType.BigInt, videoId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapVideo(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.Videos and returns the generated VideoId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, Video entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        Video entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        Video entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        Video entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -94,10 +167,8 @@ public class Video
             OUTPUT INSERTED.VideoId
             VALUES (@LessonId, @ProviderVideoId, @Title, @ProcessingStatus, @ProviderStorageGB, @DeleteRequestedAt, @DeleteAttemptCount, @LastDeleteAttemptAt, @LastDeleteError, @DeletedAt);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@LessonId", SqlDbType.BigInt, entity.LessonId);
         AddParameter(command, "@ProviderVideoId", SqlDbType.NVarChar, entity.ProviderVideoId, size: 150);
         AddParameter(command, "@Title", SqlDbType.NVarChar, entity.Title, size: 200);
@@ -109,19 +180,45 @@ public class Video
         AddParameter(command, "@LastDeleteError", SqlDbType.NVarChar, entity.LastDeleteError, size: 1000);
         AddParameter(command, "@DeletedAt", SqlDbType.DateTime2, entity.DeletedAt);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, Video entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        Video entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        Video entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        Video entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -139,10 +236,8 @@ public class Video
             DeletedAt = @DeletedAt
             WHERE VideoId = @VideoId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@LessonId", SqlDbType.BigInt, entity.LessonId);
         AddParameter(command, "@ProviderVideoId", SqlDbType.NVarChar, entity.ProviderVideoId, size: 150);
         AddParameter(command, "@Title", SqlDbType.NVarChar, entity.Title, size: 200);
@@ -155,25 +250,108 @@ public class Video
         AddParameter(command, "@DeletedAt", SqlDbType.DateTime2, entity.DeletedAt);
         AddParameter(command, "@VideoId", SqlDbType.BigInt, entity.VideoId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long videoId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long videoId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, videoId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long videoId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, videoId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long videoId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.Videos
             WHERE VideoId = @VideoId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@VideoId", SqlDbType.BigInt, videoId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByLessonId query.
+    /// </summary>
+    public static async Task<List<Video>> GetByLessonIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long lessonId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT VideoId, LessonId, ProviderVideoId, Title, ProcessingStatus, ProviderStorageGB, CreatedAt, DeleteRequestedAt, DeleteAttemptCount, LastDeleteAttemptAt, LastDeleteError, DeletedAt
+            FROM dbo.Videos
+            WHERE LessonId = @LessonId
+            ORDER BY VideoId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@LessonId", SqlDbType.BigInt, lessonId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<Video> items = new List<Video>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapVideo(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Returns active videos belonging to courses in a TeacherSpace.
+    /// </summary>
+    public static async Task<List<Video>> GetActiveByTeacherSpaceIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT VideoId, LessonId, ProviderVideoId, Title, ProcessingStatus, ProviderStorageGB, CreatedAt, DeleteRequestedAt, DeleteAttemptCount, LastDeleteAttemptAt, LastDeleteError, DeletedAt
+            FROM dbo.Videos
+            WHERE LessonId IN (SELECT l.LessonId FROM dbo.Lessons l INNER JOIN dbo.CourseSections s ON s.CourseSectionId = l.CourseSectionId INNER JOIN dbo.Courses c ON c.CourseId = s.CourseId WHERE c.TeacherSpaceId = @TeacherSpaceId) AND ProcessingStatus IN (N'Pending', N'Processing', N'Ready')
+            ORDER BY VideoId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<Video> items = new List<Video>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapVideo(reader));
+        }
+
+        return items;
     }
 
     private static Video MapVideo(SqlDataReader reader)

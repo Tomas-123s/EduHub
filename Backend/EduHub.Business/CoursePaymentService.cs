@@ -9,6 +9,9 @@ namespace EduHub.Business;
 /// </summary>
 public class CoursePaymentService
 {
+    private static readonly string[] OnlinePaymentMethods = { "Fawry", "VodafoneCash" };
+    private static readonly string[] OfflinePaymentMethods = { "Cash" };
+
     private readonly DiscountService _discountService;
     private readonly AuthorizationService _authorizationService;
 
@@ -25,52 +28,48 @@ public class CoursePaymentService
     /// <summary>
     /// Creates the single Pending payment for a Pending enrollment with frozen price snapshots.
     /// </summary>
-    public long CreatePayment(
+    public async Task<long> CreatePaymentAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseEnrollmentId,
         string paymentMethod,
         long? discountId = null,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        CourseEnrollment? enrollment = CourseEnrollment.GetById(connectionFactory, courseEnrollmentId);
+        CourseEnrollment? enrollment = await CourseEnrollment.GetByIdAsync(connectionFactory, courseEnrollmentId, cancellationToken: cancellationToken);
         if (enrollment is null || enrollment.Status != "Pending")
         {
             throw new InvalidOperationException("Payments can only be created for a Pending enrollment.");
         }
 
-        bool paymentExists = CoursePayment.GetAll(connectionFactory)
-            .Any(payment => payment.CourseEnrollmentId == courseEnrollmentId);
-        if (paymentExists)
+        List<CoursePayment> existingPayments = await CoursePayment.GetByCourseEnrollmentIdAsync(
+            connectionFactory,
+            courseEnrollmentId,
+            cancellationToken: cancellationToken);
+        if (existingPayments.Count > 0)
         {
             throw new InvalidOperationException("This enrollment already has a payment record.");
         }
 
-        bool methodMatches = enrollment.Mode == "Online"
-            ? paymentMethod == "Fawry" || paymentMethod == "VodafoneCash"
-            : paymentMethod == "Cash";
-        if (!methodMatches)
-        {
-            throw new ArgumentException(
-                enrollment.Mode == "Online"
-                    ? "Online enrollment requires Fawry or VodafoneCash."
-                    : "Offline enrollment requires Cash.",
-                nameof(paymentMethod));
-        }
+        string cleanPaymentMethod = InputValidator.RequireChoice(
+            paymentMethod,
+            enrollment.Mode == "Online" ? OnlinePaymentMethods : OfflinePaymentMethods,
+            nameof(paymentMethod));
 
-        Course? course = Course.GetById(connectionFactory, enrollment.CourseId);
-        SpaceMember? member = SpaceMember.GetById(connectionFactory, enrollment.SpaceMemberId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, enrollment.CourseId, cancellationToken: cancellationToken);
+        SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, enrollment.SpaceMemberId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted || member is null)
         {
             throw new InvalidOperationException("Enrollment course or member data is missing.");
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, course.TeacherSpaceId);
-        Person? teacher = space is null ? null : Person.GetById(connectionFactory, space.OwnerPersonId);
-        Person? student = Person.GetById(connectionFactory, member.PersonId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, course.TeacherSpaceId, cancellationToken: cancellationToken);
+        Person? teacher = space is null ? null : await Person.GetByIdAsync(connectionFactory, space.OwnerPersonId, cancellationToken: cancellationToken);
+        Person? student = await Person.GetByIdAsync(connectionFactory, member.PersonId, cancellationToken: cancellationToken);
         if (space is null || teacher is null || student is null ||
-            StudentProfile.GetById(connectionFactory, student.PersonId) is null)
+            await StudentProfile.GetByIdAsync(connectionFactory, student.PersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("Payment snapshot data is incomplete.");
         }
@@ -80,18 +79,18 @@ public class CoursePaymentService
         Discount? appliedDiscount = null;
         if (discountId is not null)
         {
-            appliedDiscount = Discount.GetById(connectionFactory, discountId.Value);
+            appliedDiscount = await Discount.GetByIdAsync(connectionFactory, discountId.Value, cancellationToken: cancellationToken);
             if (appliedDiscount is null)
             {
                 throw new InvalidOperationException("The applied discount does not exist.");
             }
 
-            discountAmount = _discountService.CalculateDiscount(
+            discountAmount = await _discountService.CalculateDiscountAsync(
                 connectionFactory,
                 discountId.Value,
                 course.CourseId,
                 originalPrice,
-                atUtc);
+                atUtc, cancellationToken: cancellationToken);
         }
 
         CoursePayment payment = new CoursePayment
@@ -114,25 +113,33 @@ public class CoursePaymentService
             DiscountValueSnapshot = appliedDiscount?.DiscountValue,
             DiscountAmountSnapshot = discountAmount,
             FinalAmountSnapshot = originalPrice - discountAmount,
-            PaymentMethod = paymentMethod,
+            PaymentMethod = cleanPaymentMethod,
             Status = "Pending"
         };
 
-        return CoursePayment.Insert(connectionFactory, payment);
+        try
+        {
+            return await CoursePayment.InsertAsync(connectionFactory, payment, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("This enrollment already has a payment record.", exception);
+        }
     }
 
     /// <summary>
     /// Records teacher confirmation of an Offline Cash payment and activates the enrollment.
     /// </summary>
-    public bool ConfirmOfflineCash(
+    public async Task<bool> ConfirmOfflineCashAsync(
         DatabaseConnectionFactory connectionFactory,
         long coursePaymentId,
         long teacherPersonId,
-        string? notes = null)
+        string? notes = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        CoursePayment? payment = CoursePayment.GetById(connectionFactory, coursePaymentId);
+        CoursePayment? payment = await CoursePayment.GetByIdAsync(connectionFactory, coursePaymentId, cancellationToken: cancellationToken);
         if (payment is null)
         {
             return false;
@@ -148,96 +155,113 @@ public class CoursePaymentService
             throw new InvalidOperationException("Only a Pending payment can be confirmed.");
         }
 
-        if (!_authorizationService.IsSpaceOwner(connectionFactory, payment.TeacherSpaceIdSnapshot, teacherPersonId))
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, payment.TeacherSpaceIdSnapshot, teacherPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can confirm this payment.");
         }
 
-        Person? teacher = Person.GetById(connectionFactory, teacherPersonId);
+        Person? teacher = await Person.GetByIdAsync(connectionFactory, teacherPersonId, cancellationToken: cancellationToken);
         if (teacher is null)
         {
             throw new InvalidOperationException("The teacher does not exist.");
         }
 
-        if (notes is not null && notes.Length > 1000)
+        string? cleanNotes = InputValidator.OptionalText(notes, nameof(notes), 1000);
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        CoursePayment? currentPayment = await CoursePayment.GetByIdAsync(transaction, coursePaymentId, cancellationToken: cancellationToken);
+        if (currentPayment is null)
         {
-            throw new ArgumentException("Review notes must be 1000 characters or fewer.", nameof(notes));
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        if (currentPayment.Status != "Pending")
+        {
+            throw new InvalidOperationException("Only a Pending payment can be confirmed.");
         }
 
         DateTime confirmedAt = DateTime.UtcNow;
-        payment.Status = "Confirmed";
-        payment.ConfirmedAt = confirmedAt;
-        payment.ReviewedByPersonId = teacherPersonId;
-        payment.ReviewerNameSnapshot = teacher.FullName;
-        payment.ReviewNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
-        CoursePayment.Update(connectionFactory, payment);
+        currentPayment.Status = "Confirmed";
+        currentPayment.ConfirmedAt = confirmedAt;
+        currentPayment.ReviewedByPersonId = teacherPersonId;
+        currentPayment.ReviewerNameSnapshot = teacher.FullName;
+        currentPayment.ReviewNotes = cleanNotes;
+        await CoursePayment.UpdateAsync(transaction, currentPayment, cancellationToken: cancellationToken);
 
-        if (payment.CourseEnrollmentId is not null)
+        if (currentPayment.CourseEnrollmentId is not null)
         {
-            ActivateEnrollment(connectionFactory, payment.CourseEnrollmentId.Value);
+            await ActivateEnrollmentAsync(transaction, currentPayment.CourseEnrollmentId.Value, cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
     /// <summary>
     /// Adds a new Pending proof receipt for an online payment. Older attempts remain stored.
     /// </summary>
-    public long SubmitReceipt(
+    public async Task<long> SubmitReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long coursePaymentId,
         byte[] imageData,
         string imageContentType,
-        string originalFileName)
+        string originalFileName,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (imageData is null || imageData.Length == 0)
-        {
-            throw new ArgumentException("Receipt image is required.", nameof(imageData));
-        }
+        ProcessedReceiptImage processedImage = ReceiptImageProcessor.Process(imageData, imageContentType, originalFileName);
 
-        CoursePayment? payment = CoursePayment.GetById(connectionFactory, coursePaymentId);
+        CoursePayment? payment = await CoursePayment.GetByIdAsync(connectionFactory, coursePaymentId, cancellationToken: cancellationToken);
         if (payment is null || payment.Status != "Pending")
         {
             throw new InvalidOperationException("Proofs can only be submitted for a Pending payment.");
         }
 
-        bool pendingExists = CoursePaymentReceipt.GetAll(connectionFactory).Any(receipt =>
-            receipt.CoursePaymentId == coursePaymentId && receipt.Status == "Pending");
-        if (pendingExists)
+        CoursePaymentReceipt? pendingReceipt = await CoursePaymentReceipt.GetPendingByCoursePaymentIdAsync(
+            connectionFactory,
+            coursePaymentId,
+            cancellationToken: cancellationToken);
+        if (pendingReceipt is not null)
         {
             throw new InvalidOperationException("A receipt is already waiting for review.");
         }
 
-        ValidateReceiptMetadata(imageContentType, originalFileName);
-
-        return CoursePaymentReceipt.Insert(
-            connectionFactory,
-            new CoursePaymentReceipt
-            {
-                CoursePaymentId = coursePaymentId,
-                ImageData = imageData,
-                ImageContentType = imageContentType.Trim(),
-                OriginalFileName = originalFileName.Trim(),
-                Status = "Pending"
-            });
+        try
+        {
+            return await CoursePaymentReceipt.InsertAsync(
+                connectionFactory,
+                new CoursePaymentReceipt
+                {
+                    CoursePaymentId = coursePaymentId,
+                    ImageData = processedImage.ImageData,
+                    ImageContentType = processedImage.ImageContentType,
+                    OriginalFileName = processedImage.OriginalFileName,
+                    Status = "Pending"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("A receipt is already waiting for review.", exception);
+        }
     }
 
     /// <summary>
     /// Applies the teacher's review. Acceptance confirms the payment and activates the enrollment.
     /// The receipt image becomes deletable seven days after review.
     /// </summary>
-    public bool ReviewReceipt(
+    public async Task<bool> ReviewReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long receiptId,
         long reviewerPersonId,
         bool accept,
-        string? reviewNotes = null)
+        string? reviewNotes = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        CoursePaymentReceipt? receipt = CoursePaymentReceipt.GetById(connectionFactory, receiptId);
+        CoursePaymentReceipt? receipt = await CoursePaymentReceipt.GetByIdAsync(connectionFactory, receiptId, cancellationToken: cancellationToken);
         if (receipt is null)
         {
             return false;
@@ -248,74 +272,91 @@ public class CoursePaymentService
             throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
         }
 
-        CoursePayment? payment = CoursePayment.GetById(connectionFactory, receipt.CoursePaymentId);
+        CoursePayment? payment = await CoursePayment.GetByIdAsync(connectionFactory, receipt.CoursePaymentId, cancellationToken: cancellationToken);
         if (payment is null)
         {
             throw new InvalidOperationException("The receipt's payment does not exist.");
         }
 
-        if (!_authorizationService.IsSpaceOwner(connectionFactory, payment.TeacherSpaceIdSnapshot, reviewerPersonId))
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, payment.TeacherSpaceIdSnapshot, reviewerPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can review this payment.");
         }
 
-        Person? reviewer = Person.GetById(connectionFactory, reviewerPersonId);
+        Person? reviewer = await Person.GetByIdAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken);
         if (reviewer is null)
         {
             throw new InvalidOperationException("The reviewer does not exist.");
         }
 
-        if (reviewNotes is not null && reviewNotes.Length > 1000)
+        string? cleanNotes = InputValidator.OptionalText(reviewNotes, nameof(reviewNotes), 1000);
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        CoursePaymentReceipt? currentReceipt = await CoursePaymentReceipt.GetByIdAsync(transaction, receiptId, cancellationToken: cancellationToken);
+        if (currentReceipt is null)
         {
-            throw new ArgumentException("Review notes must be 1000 characters or fewer.", nameof(reviewNotes));
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        if (currentReceipt.Status != "Pending")
+        {
+            throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
+        }
+
+        CoursePayment? currentPayment = await CoursePayment.GetByIdAsync(transaction, currentReceipt.CoursePaymentId, cancellationToken: cancellationToken);
+        if (currentPayment is null)
+        {
+            throw new InvalidOperationException("The receipt's payment does not exist.");
         }
 
         DateTime reviewedAt = DateTime.UtcNow;
-        string? cleanNotes = string.IsNullOrWhiteSpace(reviewNotes) ? null : reviewNotes.Trim();
+        currentReceipt.Status = accept ? "Accepted" : "Rejected";
+        currentReceipt.ReviewedByPersonId = reviewerPersonId;
+        currentReceipt.ReviewerNameSnapshot = reviewer.FullName;
+        currentReceipt.ReviewedAt = reviewedAt;
+        currentReceipt.ReviewNotes = cleanNotes;
+        currentReceipt.ImageDeleteAfter = reviewedAt.AddDays(7);
+        await CoursePaymentReceipt.UpdateAsync(transaction, currentReceipt, cancellationToken: cancellationToken);
 
-        receipt.Status = accept ? "Accepted" : "Rejected";
-        receipt.ReviewedByPersonId = reviewerPersonId;
-        receipt.ReviewerNameSnapshot = reviewer.FullName;
-        receipt.ReviewedAt = reviewedAt;
-        receipt.ReviewNotes = cleanNotes;
-        receipt.ImageDeleteAfter = reviewedAt.AddDays(7);
-        CoursePaymentReceipt.Update(connectionFactory, receipt);
-
-        payment.ReviewedByPersonId = reviewerPersonId;
-        payment.ReviewerNameSnapshot = reviewer.FullName;
-        payment.ReviewNotes = cleanNotes;
+        currentPayment.ReviewedByPersonId = reviewerPersonId;
+        currentPayment.ReviewerNameSnapshot = reviewer.FullName;
+        currentPayment.ReviewNotes = cleanNotes;
         if (accept)
         {
-            payment.Status = "Confirmed";
-            payment.ConfirmedAt = reviewedAt;
+            currentPayment.Status = "Confirmed";
+            currentPayment.ConfirmedAt = reviewedAt;
         }
 
-        CoursePayment.Update(connectionFactory, payment);
+        await CoursePayment.UpdateAsync(transaction, currentPayment, cancellationToken: cancellationToken);
 
-        if (accept && payment.CourseEnrollmentId is not null)
+        if (accept && currentPayment.CourseEnrollmentId is not null)
         {
-            ActivateEnrollment(connectionFactory, payment.CourseEnrollmentId.Value);
+            await ActivateEnrollmentAsync(transaction, currentPayment.CourseEnrollmentId.Value, cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
-    public List<CoursePaymentReceipt> GetReceipts(
+    public async Task<List<CoursePaymentReceipt>> GetReceiptsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long coursePaymentId)
+        long coursePaymentId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return CoursePaymentReceipt.GetAll(connectionFactory)
-            .Where(receipt => receipt.CoursePaymentId == coursePaymentId)
-            .OrderByDescending(receipt => receipt.SubmittedAt)
-            .ToList();
+        return await CoursePaymentReceipt.GetByCoursePaymentIdAsync(
+            connectionFactory,
+            coursePaymentId,
+            cancellationToken: cancellationToken);
     }
 
-    private static void ActivateEnrollment(
-        DatabaseConnectionFactory connectionFactory,
-        long courseEnrollmentId)
+    private static async Task ActivateEnrollmentAsync(
+        DatabaseTransaction transaction,
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
     {
-        CourseEnrollment? enrollment = CourseEnrollment.GetById(connectionFactory, courseEnrollmentId);
+        CourseEnrollment? enrollment = await CourseEnrollment.GetByIdAsync(transaction, courseEnrollmentId, cancellationToken: cancellationToken);
         if (enrollment is null)
         {
             throw new InvalidOperationException("The payment enrollment no longer exists.");
@@ -333,19 +374,6 @@ public class CoursePaymentService
 
         enrollment.Status = "Active";
         enrollment.EndedAt = null;
-        CourseEnrollment.Update(connectionFactory, enrollment);
-    }
-
-    private static void ValidateReceiptMetadata(string imageContentType, string originalFileName)
-    {
-        if (string.IsNullOrWhiteSpace(imageContentType) || imageContentType.Trim().Length > 100)
-        {
-            throw new ArgumentException("Image content type is required and must be 100 characters or fewer.", nameof(imageContentType));
-        }
-
-        if (string.IsNullOrWhiteSpace(originalFileName) || originalFileName.Trim().Length > 255)
-        {
-            throw new ArgumentException("Original file name is required and must be 255 characters or fewer.", nameof(originalFileName));
-        }
+        await CourseEnrollment.UpdateAsync(transaction, enrollment, cancellationToken: cancellationToken);
     }
 }

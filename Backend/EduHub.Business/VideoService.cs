@@ -11,15 +11,16 @@ public class VideoService
 {
     private static readonly string[] ProcessingStatuses = { "Pending", "Processing", "Ready", "Failed" };
 
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         long lessonId,
         string title,
-        string? providerVideoId = null)
+        string? providerVideoId = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (Lesson.GetById(connectionFactory, lessonId) is null)
+        if (await Lesson.GetByIdAsync(connectionFactory, lessonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The lesson does not exist.");
         }
@@ -32,7 +33,7 @@ public class VideoService
 
         string? cleanProviderId = NormalizeProviderVideoId(providerVideoId);
 
-        return Video.Insert(
+        return await Video.InsertAsync(
             connectionFactory,
             new Video
             {
@@ -40,17 +41,18 @@ public class VideoService
                 ProviderVideoId = cleanProviderId,
                 Title = cleanTitle,
                 ProcessingStatus = "Pending"
-            });
+            }, cancellationToken: cancellationToken);
     }
 
-    public bool SetProviderVideoId(
+    public async Task<bool> SetProviderVideoIdAsync(
         DatabaseConnectionFactory connectionFactory,
         long videoId,
-        string providerVideoId)
+        string providerVideoId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Video? video = Video.GetById(connectionFactory, videoId);
+        Video? video = await Video.GetByIdAsync(connectionFactory, videoId, cancellationToken: cancellationToken);
         if (video is null)
         {
             return false;
@@ -68,14 +70,15 @@ public class VideoService
         }
 
         video.ProviderVideoId = cleanProviderId;
-        return Video.Update(connectionFactory, video);
+        return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
     }
 
-    public bool UpdateProcessingStatus(
+    public async Task<bool> UpdateProcessingStatusAsync(
         DatabaseConnectionFactory connectionFactory,
         long videoId,
         string processingStatus,
-        decimal? providerStorageGB = null)
+        decimal? providerStorageGB = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -89,7 +92,7 @@ public class VideoService
             throw new ArgumentException("Provider storage cannot be negative.", nameof(providerStorageGB));
         }
 
-        Video? video = Video.GetById(connectionFactory, videoId);
+        Video? video = await Video.GetByIdAsync(connectionFactory, videoId, cancellationToken: cancellationToken);
         if (video is null)
         {
             return false;
@@ -111,14 +114,14 @@ public class VideoService
             video.ProviderStorageGB = providerStorageGB;
         }
 
-        return Video.Update(connectionFactory, video);
+        return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
     }
 
-    public bool RequestDeletion(DatabaseConnectionFactory connectionFactory, long videoId)
+    public async Task<bool> RequestDeletionAsync(DatabaseConnectionFactory connectionFactory, long videoId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Video? video = Video.GetById(connectionFactory, videoId);
+        Video? video = await Video.GetByIdAsync(connectionFactory, videoId, cancellationToken: cancellationToken);
         if (video is null)
         {
             return false;
@@ -136,17 +139,18 @@ public class VideoService
 
         video.ProcessingStatus = "DeletePending";
         video.DeleteRequestedAt = DateTime.UtcNow;
-        return Video.Update(connectionFactory, video);
+        return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
     }
 
-    public bool RecordDeleteFailure(
+    public async Task<bool> RecordDeleteFailureAsync(
         DatabaseConnectionFactory connectionFactory,
         long videoId,
-        string errorMessage)
+        string errorMessage,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Video? video = Video.GetById(connectionFactory, videoId);
+        Video? video = await Video.GetByIdAsync(connectionFactory, videoId, cancellationToken: cancellationToken);
         if (video is null)
         {
             return false;
@@ -165,17 +169,17 @@ public class VideoService
         video.DeleteAttemptCount += 1;
         video.LastDeleteAttemptAt = DateTime.UtcNow;
         video.LastDeleteError = errorMessage.Trim();
-        return Video.Update(connectionFactory, video);
+        return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Marks a video deleted only after the provider confirms deletion.
     /// </summary>
-    public bool ConfirmDeleted(DatabaseConnectionFactory connectionFactory, long videoId)
+    public async Task<bool> ConfirmDeletedAsync(DatabaseConnectionFactory connectionFactory, long videoId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Video? video = Video.GetById(connectionFactory, videoId);
+        Video? video = await Video.GetByIdAsync(connectionFactory, videoId, cancellationToken: cancellationToken);
         if (video is null)
         {
             return false;
@@ -190,60 +194,61 @@ public class VideoService
         video.LastDeleteAttemptAt = DateTime.UtcNow;
         video.ProcessingStatus = "Deleted";
         video.DeletedAt = DateTime.UtcNow;
-        return Video.Update(connectionFactory, video);
+        return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Checks all playback conditions for a student: Ready video, published course/lesson,
     /// Active TeacherSpace membership, Active enrollment, and available content.
     /// </summary>
-    public bool CanPlayVideo(
+    public async Task<bool> CanPlayVideoAsync(
         DatabaseConnectionFactory connectionFactory,
         long studentPersonId,
         long videoId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         DateTime checkTime = (atUtc ?? DateTime.UtcNow).ToUniversalTime();
 
-        Video? video = Video.GetById(connectionFactory, videoId);
+        Video? video = await Video.GetByIdAsync(connectionFactory, videoId, cancellationToken: cancellationToken);
         if (video is null || video.ProcessingStatus != "Ready" || video.DeletedAt is not null)
         {
             return false;
         }
 
-        Lesson? lesson = Lesson.GetById(connectionFactory, video.LessonId);
+        Lesson? lesson = await Lesson.GetByIdAsync(connectionFactory, video.LessonId, cancellationToken: cancellationToken);
         if (lesson is null || !lesson.IsPublished ||
             (lesson.AvailableAt is not null && lesson.AvailableAt > checkTime))
         {
             return false;
         }
 
-        CourseSection? section = CourseSection.GetById(connectionFactory, lesson.CourseSectionId);
+        CourseSection? section = await CourseSection.GetByIdAsync(connectionFactory, lesson.CourseSectionId, cancellationToken: cancellationToken);
         if (section is null)
         {
             return false;
         }
 
-        Course? course = Course.GetById(connectionFactory, section.CourseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, section.CourseId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted || !course.IsPublished)
         {
             return false;
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, course.TeacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, course.TeacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status != "Active")
         {
             return false;
         }
 
-        if (StudentProfile.GetById(connectionFactory, studentPersonId) is null)
+        if (await StudentProfile.GetByIdAsync(connectionFactory, studentPersonId, cancellationToken: cancellationToken) is null)
         {
             return false;
         }
 
-        SpaceMember? membership = SpaceMember.GetAll(connectionFactory).FirstOrDefault(member =>
+        SpaceMember? membership = (await SpaceMember.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).FirstOrDefault(member =>
             member.TeacherSpaceId == course.TeacherSpaceId &&
             member.PersonId == studentPersonId &&
             member.Status == "Active");
@@ -253,17 +258,17 @@ public class VideoService
         }
 
         // Active enrollment is granted only after a confirmed payment.
-        return CourseEnrollment.GetAll(connectionFactory).Any(enrollment =>
+        return (await CourseEnrollment.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(enrollment =>
             enrollment.CourseId == course.CourseId &&
             enrollment.SpaceMemberId == membership.SpaceMemberId &&
             enrollment.Status == "Active" &&
             enrollment.EndedAt is null);
     }
 
-    public List<Video> GetByLesson(DatabaseConnectionFactory connectionFactory, long lessonId)
+    public async Task<List<Video>> GetByLessonAsync(DatabaseConnectionFactory connectionFactory, long lessonId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Video.GetAll(connectionFactory)
+        return (await Video.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(video => video.LessonId == lessonId)
             .ToList();
     }

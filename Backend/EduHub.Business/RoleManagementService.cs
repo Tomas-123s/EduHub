@@ -23,76 +23,86 @@ public class RoleManagementService
     /// <summary>
     /// Creates a new role in the given scope. Only PlatformAdmin can create roles.
     /// </summary>
-    public long CreateRole(
+    public async Task<long> CreateRoleAsync(
         DatabaseConnectionFactory connectionFactory,
         string name,
         string scope,
         string? description,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        EnsurePlatformAdmin(connectionFactory, actorPersonId);
+        await EnsurePlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
 
-        string cleanName = ValidateName(name);
-        ValidateScope(scope);
+        string cleanName = InputValidator.RequireText(name, nameof(name), 100);
+        string cleanScope = InputValidator.RequireChoice(scope, AllowedScopes, nameof(scope));
+        string? cleanDescription = InputValidator.OptionalText(description, nameof(description), 500);
 
-        if (string.IsNullOrWhiteSpace(description) == false && description.Length > 500)
-        {
-            throw new ArgumentException("Role description must be 500 characters or fewer.", nameof(description));
-        }
-
-        bool duplicate = Role.GetAll(connectionFactory).Any(role =>
-            role.Scope == scope &&
-            string.Equals(role.Name, cleanName, StringComparison.OrdinalIgnoreCase));
-        if (duplicate)
+        Role? duplicate = await Role.GetByScopeAndNameAsync(
+            connectionFactory,
+            cleanScope,
+            cleanName,
+            cancellationToken: cancellationToken);
+        if (duplicate is not null)
         {
             throw new InvalidOperationException("A role with this name already exists in the selected scope.");
         }
 
-        return Role.Insert(
-            connectionFactory,
-            new Role
-            {
-                Name = cleanName,
-                Scope = scope,
-                Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
-                IsActive = true
-            });
+        try
+        {
+            return await Role.InsertAsync(
+                connectionFactory,
+                new Role
+                {
+                    Name = cleanName,
+                    Scope = cleanScope,
+                    Description = cleanDescription,
+                    IsActive = true
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "A role with this name already exists in the selected scope.",
+                exception);
+        }
     }
 
-    public bool SetRoleActive(
+    public async Task<bool> SetRoleActiveAsync(
         DatabaseConnectionFactory connectionFactory,
         long roleId,
         bool isActive,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        EnsurePlatformAdmin(connectionFactory, actorPersonId);
+        await EnsurePlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
 
-        Role? role = Role.GetById(connectionFactory, roleId);
+        Role? role = await Role.GetByIdAsync(connectionFactory, roleId, cancellationToken: cancellationToken);
         if (role is null)
         {
             return false;
         }
 
         role.IsActive = isActive;
-        return Role.Update(connectionFactory, role);
+        return await Role.UpdateAsync(connectionFactory, role, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Assigns one permission to a role when both belong to the same scope.
     /// </summary>
-    public bool AssignPermissionToRole(
+    public async Task<bool> AssignPermissionToRoleAsync(
         DatabaseConnectionFactory connectionFactory,
         long roleId,
         long permissionId,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        EnsurePlatformAdmin(connectionFactory, actorPersonId);
+        await EnsurePlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
 
-        Role? role = Role.GetById(connectionFactory, roleId);
-        Permission? permission = Permission.GetById(connectionFactory, permissionId);
+        Role? role = await Role.GetByIdAsync(connectionFactory, roleId, cancellationToken: cancellationToken);
+        Permission? permission = await Permission.GetByIdAsync(connectionFactory, permissionId, cancellationToken: cancellationToken);
         if (role is null || permission is null)
         {
             throw new InvalidOperationException("The role or permission does not exist.");
@@ -103,147 +113,129 @@ public class RoleManagementService
             throw new InvalidOperationException("A role can only receive permissions from the same scope.");
         }
 
-        if (RolePermission.GetById(connectionFactory, roleId, permissionId) is not null)
+        if (await RolePermission.GetByIdAsync(connectionFactory, roleId, permissionId, cancellationToken: cancellationToken) is not null)
         {
             return true;
         }
 
-        return RolePermission.Insert(
-            connectionFactory,
-            new RolePermission { RoleId = roleId, PermissionId = permissionId });
+        try
+        {
+            return await RolePermission.InsertAsync(
+                connectionFactory,
+                new RolePermission { RoleId = roleId, PermissionId = permissionId }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            return true;
+        }
     }
 
-    public bool RemovePermissionFromRole(
+    public async Task<bool> RemovePermissionFromRoleAsync(
         DatabaseConnectionFactory connectionFactory,
         long roleId,
         long permissionId,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        EnsurePlatformAdmin(connectionFactory, actorPersonId);
-        return RolePermission.Delete(connectionFactory, roleId, permissionId);
+        await EnsurePlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
+        return await RolePermission.DeleteAsync(connectionFactory, roleId, permissionId, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Assigns an active Global role to a user account.
     /// TeacherSpace roles are assigned through SpaceMember.RoleId instead.
     /// </summary>
-    public long AssignGlobalRoleToAccount(
+    public async Task<long> AssignGlobalRoleToAccountAsync(
         DatabaseConnectionFactory connectionFactory,
         long userAccountId,
         long roleId,
-        long assignedByPersonId)
+        long assignedByPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        EnsurePlatformAdmin(connectionFactory, assignedByPersonId);
+        await EnsurePlatformAdminAsync(connectionFactory, assignedByPersonId, cancellationToken: cancellationToken);
 
-        UserAccount? account = UserAccount.GetById(connectionFactory, userAccountId);
+        UserAccount? account = await UserAccount.GetByIdAsync(connectionFactory, userAccountId, cancellationToken: cancellationToken);
         if (account is null)
         {
             throw new InvalidOperationException("The user account does not exist.");
         }
 
-        Role? role = Role.GetById(connectionFactory, roleId);
+        Role? role = await Role.GetByIdAsync(connectionFactory, roleId, cancellationToken: cancellationToken);
         if (role is null || !role.IsActive || role.Scope != "Global")
         {
             throw new InvalidOperationException("Only an active Global role can be assigned to a user account.");
         }
 
-        bool exists = UserRole.GetAll(connectionFactory).Any(userRole =>
-            userRole.UserAccountId == userAccountId && userRole.RoleId == roleId);
-        if (exists)
+        if (await UserRole.ExistsAsync(connectionFactory, userAccountId, roleId, cancellationToken: cancellationToken))
         {
             throw new InvalidOperationException("The account already has this global role.");
         }
 
-        return UserRole.Insert(
-            connectionFactory,
-            new UserRole
-            {
-                UserAccountId = userAccountId,
-                RoleId = roleId,
-                AssignedByPersonId = assignedByPersonId
-            });
+        try
+        {
+            return await UserRole.InsertAsync(
+                connectionFactory,
+                new UserRole
+                {
+                    UserAccountId = userAccountId,
+                    RoleId = roleId,
+                    AssignedByPersonId = assignedByPersonId
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("The account already has this global role.", exception);
+        }
     }
 
-    public bool RemoveGlobalRoleFromAccount(
+    public async Task<bool> RemoveGlobalRoleFromAccountAsync(
         DatabaseConnectionFactory connectionFactory,
         long userRoleId,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        EnsurePlatformAdmin(connectionFactory, actorPersonId);
-        return UserRole.Delete(connectionFactory, userRoleId);
+        await EnsurePlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
+        return await UserRole.DeleteAsync(connectionFactory, userRoleId, cancellationToken: cancellationToken);
     }
 
-    public List<Role> GetRoles(DatabaseConnectionFactory connectionFactory)
+    public async Task<List<Role>> GetRolesAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Role.GetAll(connectionFactory);
+        return await Role.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
     }
 
-    public List<Permission> GetPermissions(DatabaseConnectionFactory connectionFactory)
+    public async Task<List<Permission>> GetPermissionsAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Permission.GetAll(connectionFactory);
+        return await Permission.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
     }
 
-    public List<Permission> GetRolePermissions(
+    public async Task<List<Permission>> GetRolePermissionsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long roleId)
+        long roleId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-
-        HashSet<long> permissionIds = RolePermission.GetAll(connectionFactory)
-            .Where(item => item.RoleId == roleId)
-            .Select(item => item.PermissionId)
-            .ToHashSet();
-
-        return Permission.GetAll(connectionFactory)
-            .Where(permission => permissionIds.Contains(permission.PermissionId))
-            .ToList();
+        return await Permission.GetByRoleIdAsync(connectionFactory, roleId, cancellationToken: cancellationToken);
     }
 
-    public List<Role> GetGlobalRolesForAccount(
+    public async Task<List<Role>> GetGlobalRolesForAccountAsync(
         DatabaseConnectionFactory connectionFactory,
-        long userAccountId)
+        long userAccountId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-
-        HashSet<long> roleIds = UserRole.GetAll(connectionFactory)
-            .Where(item => item.UserAccountId == userAccountId)
-            .Select(item => item.RoleId)
-            .ToHashSet();
-
-        return Role.GetAll(connectionFactory)
-            .Where(role => roleIds.Contains(role.RoleId) && role.Scope == "Global")
-            .ToList();
+        return await Role.GetGlobalByUserAccountIdAsync(connectionFactory, userAccountId, cancellationToken: cancellationToken);
     }
 
-    private void EnsurePlatformAdmin(DatabaseConnectionFactory connectionFactory, long personId)
+    private async Task EnsurePlatformAdminAsync(DatabaseConnectionFactory connectionFactory, long personId, CancellationToken cancellationToken = default)
     {
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, personId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, personId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can manage roles and permissions.");
-        }
-    }
-
-    private static string ValidateName(string? name)
-    {
-        string clean = name?.Trim() ?? string.Empty;
-        if (clean.Length == 0 || clean.Length > 100)
-        {
-            throw new ArgumentException("Role name is required and must be 100 characters or fewer.", nameof(name));
-        }
-
-        return clean;
-    }
-
-    private static void ValidateScope(string scope)
-    {
-        if (!AllowedScopes.Contains(scope))
-        {
-            throw new ArgumentException("Role scope must be Global or TeacherSpace.", nameof(scope));
         }
     }
 }

@@ -11,18 +11,19 @@ public class AssessmentQuestionService
 {
     private static readonly string[] AllowedTypes = { "MultipleChoice", "TrueFalse", "Essay" };
 
-    public long AddQuestion(
+    public async Task<long> AddQuestionAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentId,
         string questionType,
         string questionText,
         int sortOrder,
         decimal maximumMarks,
-        bool? trueFalseCorrectAnswer = null)
+        bool? trueFalseCorrectAnswer = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (Assessment.GetById(connectionFactory, assessmentId) is null)
+        if (await Assessment.GetByIdAsync(connectionFactory, assessmentId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The assessment does not exist.");
         }
@@ -31,14 +32,14 @@ public class AssessmentQuestionService
         string cleanText = ValidateQuestionText(questionText);
         ValidateQuestionFields(cleanType, sortOrder, maximumMarks, trueFalseCorrectAnswer);
 
-        bool orderUsed = AssessmentQuestion.GetAll(connectionFactory).Any(question =>
+        bool orderUsed = (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(question =>
             question.AssessmentId == assessmentId && question.SortOrder == sortOrder);
         if (orderUsed)
         {
             throw new InvalidOperationException("Another question in this assessment already uses that SortOrder.");
         }
 
-        return AssessmentQuestion.Insert(
+        return await AssessmentQuestion.InsertAsync(
             connectionFactory,
             new AssessmentQuestion
             {
@@ -48,21 +49,22 @@ public class AssessmentQuestionService
                 SortOrder = sortOrder,
                 MaximumMarks = maximumMarks,
                 TrueFalseCorrectAnswer = cleanType == "TrueFalse" ? trueFalseCorrectAnswer : null
-            });
+            }, cancellationToken: cancellationToken);
     }
 
-    public bool UpdateQuestion(
+    public async Task<bool> UpdateQuestionAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentQuestionId,
         string questionType,
         string questionText,
         int sortOrder,
         decimal maximumMarks,
-        bool? trueFalseCorrectAnswer = null)
+        bool? trueFalseCorrectAnswer = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        AssessmentQuestion? question = AssessmentQuestion.GetById(connectionFactory, assessmentQuestionId);
+        AssessmentQuestion? question = await AssessmentQuestion.GetByIdAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
         if (question is null)
         {
             return false;
@@ -74,7 +76,7 @@ public class AssessmentQuestionService
 
         if (cleanType != question.QuestionType)
         {
-            bool hasAnswers = StudentAnswer.GetAll(connectionFactory)
+            bool hasAnswers = (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
                 .Any(answer => answer.AssessmentQuestionId == assessmentQuestionId);
             if (hasAnswers)
             {
@@ -82,7 +84,7 @@ public class AssessmentQuestionService
                     "The question type cannot be changed after student answers exist.");
             }
 
-            bool hasOptions = AssessmentQuestionOption.GetAll(connectionFactory)
+            bool hasOptions = (await AssessmentQuestionOption.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
                 .Any(option => option.AssessmentQuestionId == assessmentQuestionId);
             if (hasOptions && cleanType != "MultipleChoice")
             {
@@ -91,7 +93,7 @@ public class AssessmentQuestionService
             }
         }
 
-        bool orderUsed = AssessmentQuestion.GetAll(connectionFactory).Any(item =>
+        bool orderUsed = (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(item =>
             item.AssessmentId == question.AssessmentId &&
             item.AssessmentQuestionId != assessmentQuestionId &&
             item.SortOrder == sortOrder);
@@ -105,24 +107,24 @@ public class AssessmentQuestionService
         question.SortOrder = sortOrder;
         question.MaximumMarks = maximumMarks;
         question.TrueFalseCorrectAnswer = cleanType == "TrueFalse" ? trueFalseCorrectAnswer : null;
-        return AssessmentQuestion.Update(connectionFactory, question);
+        return await AssessmentQuestion.UpdateAsync(connectionFactory, question, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Deletes a question only when no student answers reference it.
     /// Its options and images are removed with it.
     /// </summary>
-    public bool DeleteQuestion(DatabaseConnectionFactory connectionFactory, long assessmentQuestionId)
+    public async Task<bool> DeleteQuestionAsync(DatabaseConnectionFactory connectionFactory, long assessmentQuestionId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        AssessmentQuestion? question = AssessmentQuestion.GetById(connectionFactory, assessmentQuestionId);
+        AssessmentQuestion? question = await AssessmentQuestion.GetByIdAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
         if (question is null)
         {
             return false;
         }
 
-        bool hasAnswers = StudentAnswer.GetAll(connectionFactory)
+        bool hasAnswers = (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Any(answer => answer.AssessmentQuestionId == assessmentQuestionId);
         if (hasAnswers)
         {
@@ -130,39 +132,40 @@ public class AssessmentQuestionService
                 "A question with recorded student answers cannot be deleted.");
         }
 
-        List<AssessmentQuestionOption> options = AssessmentQuestionOption.GetAll(connectionFactory)
+        List<AssessmentQuestionOption> options = (await AssessmentQuestionOption.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(option => option.AssessmentQuestionId == assessmentQuestionId)
             .ToList();
         foreach (AssessmentQuestionOption option in options)
         {
-            AssessmentQuestionOption.Delete(connectionFactory, option.AssessmentQuestionOptionId);
+            await AssessmentQuestionOption.DeleteAsync(connectionFactory, option.AssessmentQuestionOptionId, cancellationToken: cancellationToken);
         }
 
-        List<AssessmentQuestionImage> images = AssessmentQuestionImage.GetAll(connectionFactory)
+        List<AssessmentQuestionImage> images = (await AssessmentQuestionImage.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(image => image.AssessmentQuestionId == assessmentQuestionId)
             .ToList();
         foreach (AssessmentQuestionImage image in images)
         {
-            AssessmentQuestionImage.Delete(connectionFactory, image.AssessmentQuestionImageId);
+            await AssessmentQuestionImage.DeleteAsync(connectionFactory, image.AssessmentQuestionImageId, cancellationToken: cancellationToken);
         }
 
-        return AssessmentQuestion.Delete(connectionFactory, assessmentQuestionId);
+        return await AssessmentQuestion.DeleteAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
     }
 
-    public long AddOption(
+    public async Task<long> AddOptionAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentQuestionId,
         string optionText,
         int sortOrder,
-        bool isCorrect)
+        bool isCorrect,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        AssessmentQuestion question = GetMultipleChoiceQuestion(connectionFactory, assessmentQuestionId);
+        AssessmentQuestion question = await GetMultipleChoiceQuestionAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
         string cleanText = ValidateOptionText(optionText);
-        ValidateOptionOrderAndCorrectness(connectionFactory, question.AssessmentQuestionId, sortOrder, isCorrect, null);
+        await ValidateOptionOrderAndCorrectnessAsync(connectionFactory, question.AssessmentQuestionId, sortOrder, isCorrect, null, cancellationToken: cancellationToken);
 
-        return AssessmentQuestionOption.Insert(
+        return await AssessmentQuestionOption.InsertAsync(
             connectionFactory,
             new AssessmentQuestionOption
             {
@@ -170,54 +173,56 @@ public class AssessmentQuestionService
                 OptionText = cleanText,
                 SortOrder = sortOrder,
                 IsCorrect = isCorrect
-            });
+            }, cancellationToken: cancellationToken);
     }
 
-    public bool UpdateOption(
+    public async Task<bool> UpdateOptionAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentQuestionOptionId,
         string optionText,
         int sortOrder,
-        bool isCorrect)
+        bool isCorrect,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         AssessmentQuestionOption? option =
-            AssessmentQuestionOption.GetById(connectionFactory, assessmentQuestionOptionId);
+            await AssessmentQuestionOption.GetByIdAsync(connectionFactory, assessmentQuestionOptionId, cancellationToken: cancellationToken);
         if (option is null)
         {
             return false;
         }
 
-        GetMultipleChoiceQuestion(connectionFactory, option.AssessmentQuestionId);
+        await GetMultipleChoiceQuestionAsync(connectionFactory, option.AssessmentQuestionId, cancellationToken: cancellationToken);
         string cleanText = ValidateOptionText(optionText);
-        ValidateOptionOrderAndCorrectness(
+        await ValidateOptionOrderAndCorrectnessAsync(
             connectionFactory,
             option.AssessmentQuestionId,
             sortOrder,
             isCorrect,
-            assessmentQuestionOptionId);
+            assessmentQuestionOptionId, cancellationToken: cancellationToken);
 
         option.OptionText = cleanText;
         option.SortOrder = sortOrder;
         option.IsCorrect = isCorrect;
-        return AssessmentQuestionOption.Update(connectionFactory, option);
+        return await AssessmentQuestionOption.UpdateAsync(connectionFactory, option, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Marks one option as the single correct option for its question.
     /// Other options are cleared first to respect the filtered unique index.
     /// </summary>
-    public bool SetCorrectOption(
+    public async Task<bool> SetCorrectOptionAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentQuestionId,
-        long assessmentQuestionOptionId)
+        long assessmentQuestionOptionId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        GetMultipleChoiceQuestion(connectionFactory, assessmentQuestionId);
+        await GetMultipleChoiceQuestionAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
 
-        List<AssessmentQuestionOption> options = AssessmentQuestionOption.GetAll(connectionFactory)
+        List<AssessmentQuestionOption> options = (await AssessmentQuestionOption.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(option => option.AssessmentQuestionId == assessmentQuestionId)
             .ToList();
         AssessmentQuestionOption? target = options
@@ -231,32 +236,33 @@ public class AssessmentQuestionService
                      item.IsCorrect && item.AssessmentQuestionOptionId != assessmentQuestionOptionId))
         {
             option.IsCorrect = false;
-            AssessmentQuestionOption.Update(connectionFactory, option);
+            await AssessmentQuestionOption.UpdateAsync(connectionFactory, option, cancellationToken: cancellationToken);
         }
 
         if (!target.IsCorrect)
         {
             target.IsCorrect = true;
-            return AssessmentQuestionOption.Update(connectionFactory, target);
+            return await AssessmentQuestionOption.UpdateAsync(connectionFactory, target, cancellationToken: cancellationToken);
         }
 
         return true;
     }
 
-    public bool DeleteOption(
+    public async Task<bool> DeleteOptionAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentQuestionOptionId)
+        long assessmentQuestionOptionId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         AssessmentQuestionOption? option =
-            AssessmentQuestionOption.GetById(connectionFactory, assessmentQuestionOptionId);
+            await AssessmentQuestionOption.GetByIdAsync(connectionFactory, assessmentQuestionOptionId, cancellationToken: cancellationToken);
         if (option is null)
         {
             return false;
         }
 
-        bool selectedByStudent = StudentAnswer.GetAll(connectionFactory)
+        bool selectedByStudent = (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Any(answer => answer.SelectedOptionId == assessmentQuestionOptionId);
         if (selectedByStudent)
         {
@@ -264,20 +270,21 @@ public class AssessmentQuestionService
                 "An option selected by a student answer cannot be deleted.");
         }
 
-        return AssessmentQuestionOption.Delete(connectionFactory, assessmentQuestionOptionId);
+        return await AssessmentQuestionOption.DeleteAsync(connectionFactory, assessmentQuestionOptionId, cancellationToken: cancellationToken);
     }
 
-    public long AddImage(
+    public async Task<long> AddImageAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentQuestionId,
         byte[] imageData,
         string imageContentType,
         string originalFileName,
-        int sortOrder)
+        int sortOrder,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (AssessmentQuestion.GetById(connectionFactory, assessmentQuestionId) is null)
+        if (await AssessmentQuestion.GetByIdAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The assessment question does not exist.");
         }
@@ -306,14 +313,14 @@ public class AssessmentQuestionService
             throw new ArgumentOutOfRangeException(nameof(sortOrder), "Sort order cannot be negative.");
         }
 
-        bool orderUsed = AssessmentQuestionImage.GetAll(connectionFactory).Any(image =>
+        bool orderUsed = (await AssessmentQuestionImage.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(image =>
             image.AssessmentQuestionId == assessmentQuestionId && image.SortOrder == sortOrder);
         if (orderUsed)
         {
             throw new InvalidOperationException("Another image for this question already uses that SortOrder.");
         }
 
-        return AssessmentQuestionImage.Insert(
+        return await AssessmentQuestionImage.InsertAsync(
             connectionFactory,
             new AssessmentQuestionImage
             {
@@ -322,55 +329,60 @@ public class AssessmentQuestionService
                 ImageContentType = imageContentType.Trim(),
                 OriginalFileName = originalFileName.Trim(),
                 SortOrder = sortOrder
-            });
+            }, cancellationToken: cancellationToken);
     }
 
-    public bool DeleteImage(
+    public async Task<bool> DeleteImageAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentQuestionImageId)
+        long assessmentQuestionImageId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AssessmentQuestionImage.Delete(connectionFactory, assessmentQuestionImageId);
+        return await AssessmentQuestionImage.DeleteAsync(connectionFactory, assessmentQuestionImageId, cancellationToken: cancellationToken);
     }
 
-    public List<AssessmentQuestion> GetQuestions(
+    public async Task<List<AssessmentQuestion>> GetQuestionsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentId)
+        long assessmentId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AssessmentQuestion.GetAll(connectionFactory)
+        return (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(question => question.AssessmentId == assessmentId)
             .OrderBy(question => question.SortOrder)
             .ToList();
     }
 
-    public List<AssessmentQuestionOption> GetOptions(
+    public async Task<List<AssessmentQuestionOption>> GetOptionsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentQuestionId)
+        long assessmentQuestionId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AssessmentQuestionOption.GetAll(connectionFactory)
+        return (await AssessmentQuestionOption.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(option => option.AssessmentQuestionId == assessmentQuestionId)
             .OrderBy(option => option.SortOrder)
             .ToList();
     }
 
-    public List<AssessmentQuestionImage> GetImages(
+    public async Task<List<AssessmentQuestionImage>> GetImagesAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentQuestionId)
+        long assessmentQuestionId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AssessmentQuestionImage.GetAll(connectionFactory)
+        return (await AssessmentQuestionImage.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(image => image.AssessmentQuestionId == assessmentQuestionId)
             .OrderBy(image => image.SortOrder)
             .ToList();
     }
 
-    private static AssessmentQuestion GetMultipleChoiceQuestion(
+    private static async Task<AssessmentQuestion> GetMultipleChoiceQuestionAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentQuestionId)
+        long assessmentQuestionId,
+        CancellationToken cancellationToken = default)
     {
-        AssessmentQuestion? question = AssessmentQuestion.GetById(connectionFactory, assessmentQuestionId);
+        AssessmentQuestion? question = await AssessmentQuestion.GetByIdAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
         if (question is null)
         {
             throw new InvalidOperationException("The assessment question does not exist.");
@@ -384,19 +396,20 @@ public class AssessmentQuestionService
         return question;
     }
 
-    private static void ValidateOptionOrderAndCorrectness(
+    private static async Task ValidateOptionOrderAndCorrectnessAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentQuestionId,
         int sortOrder,
         bool isCorrect,
-        long? existingOptionId)
+        long? existingOptionId,
+        CancellationToken cancellationToken = default)
     {
         if (sortOrder < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(sortOrder), "Sort order cannot be negative.");
         }
 
-        List<AssessmentQuestionOption> existingOptions = AssessmentQuestionOption.GetAll(connectionFactory)
+        List<AssessmentQuestionOption> existingOptions = (await AssessmentQuestionOption.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(option => option.AssessmentQuestionId == assessmentQuestionId)
             .ToList();
 

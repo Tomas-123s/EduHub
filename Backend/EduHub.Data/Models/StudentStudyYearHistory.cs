@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -27,57 +27,130 @@ public class StudentStudyYearHistory
     /// <summary>
     /// Returns all rows from dbo.StudentStudyYearHistory ordered by primary key.
     /// </summary>
-    public static List<StudentStudyYearHistory> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<StudentStudyYearHistory>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<StudentStudyYearHistory>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<StudentStudyYearHistory>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT StudentStudyYearHistoryId, StudentPersonId, AcademicYearId, FromStudyYearId, ToStudyYearId, QualifyingPreservationRecordId, ChangedAt, ChangeReason
             FROM dbo.StudentStudyYearHistory
             ORDER BY StudentStudyYearHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<StudentStudyYearHistory> items = new List<StudentStudyYearHistory>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapStudentStudyYearHistory(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static StudentStudyYearHistory? GetById(DatabaseConnectionFactory connectionFactory, long studentStudyYearHistoryId)
+    public static async Task<StudentStudyYearHistory?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long studentStudyYearHistoryId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, studentStudyYearHistoryId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<StudentStudyYearHistory?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long studentStudyYearHistoryId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, studentStudyYearHistoryId, cancellationToken);
+    }
+
+    private static async Task<StudentStudyYearHistory?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long studentStudyYearHistoryId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT StudentStudyYearHistoryId, StudentPersonId, AcademicYearId, FromStudyYearId, ToStudyYearId, QualifyingPreservationRecordId, ChangedAt, ChangeReason
             FROM dbo.StudentStudyYearHistory
             WHERE StudentStudyYearHistoryId = @StudentStudyYearHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@StudentStudyYearHistoryId", SqlDbType.BigInt, studentStudyYearHistoryId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapStudentStudyYearHistory(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.StudentStudyYearHistory and returns the generated StudentStudyYearHistoryId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, StudentStudyYearHistory entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        StudentStudyYearHistory entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        StudentStudyYearHistory entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        StudentStudyYearHistory entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -86,10 +159,8 @@ public class StudentStudyYearHistory
             OUTPUT INSERTED.StudentStudyYearHistoryId
             VALUES (@StudentPersonId, @AcademicYearId, @FromStudyYearId, @ToStudyYearId, @QualifyingPreservationRecordId, @ChangeReason);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@StudentPersonId", SqlDbType.BigInt, entity.StudentPersonId);
         AddParameter(command, "@AcademicYearId", SqlDbType.BigInt, entity.AcademicYearId);
         AddParameter(command, "@FromStudyYearId", SqlDbType.TinyInt, entity.FromStudyYearId);
@@ -97,19 +168,45 @@ public class StudentStudyYearHistory
         AddParameter(command, "@QualifyingPreservationRecordId", SqlDbType.BigInt, entity.QualifyingPreservationRecordId);
         AddParameter(command, "@ChangeReason", SqlDbType.NVarChar, entity.ChangeReason, size: 200);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, StudentStudyYearHistory entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        StudentStudyYearHistory entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        StudentStudyYearHistory entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        StudentStudyYearHistory entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -124,10 +221,8 @@ public class StudentStudyYearHistory
             ChangeReason = @ChangeReason
             WHERE StudentStudyYearHistoryId = @StudentStudyYearHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@StudentPersonId", SqlDbType.BigInt, entity.StudentPersonId);
         AddParameter(command, "@AcademicYearId", SqlDbType.BigInt, entity.AcademicYearId);
         AddParameter(command, "@FromStudyYearId", SqlDbType.TinyInt, entity.FromStudyYearId);
@@ -137,25 +232,108 @@ public class StudentStudyYearHistory
         AddParameter(command, "@ChangeReason", SqlDbType.NVarChar, entity.ChangeReason, size: 200);
         AddParameter(command, "@StudentStudyYearHistoryId", SqlDbType.BigInt, entity.StudentStudyYearHistoryId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long studentStudyYearHistoryId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long studentStudyYearHistoryId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, studentStudyYearHistoryId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long studentStudyYearHistoryId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, studentStudyYearHistoryId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long studentStudyYearHistoryId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.StudentStudyYearHistory
             WHERE StudentStudyYearHistoryId = @StudentStudyYearHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@StudentStudyYearHistoryId", SqlDbType.BigInt, studentStudyYearHistoryId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByPersonId query.
+    /// </summary>
+    public static async Task<List<StudentStudyYearHistory>> GetByPersonIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT StudentStudyYearHistoryId, StudentPersonId, AcademicYearId, FromStudyYearId, ToStudyYearId, QualifyingPreservationRecordId, ChangedAt, ChangeReason
+            FROM dbo.StudentStudyYearHistory
+            WHERE PersonId = @PersonId
+            ORDER BY ChangedAt DESC, StudentStudyYearHistoryId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<StudentStudyYearHistory> items = new List<StudentStudyYearHistory>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapStudentStudyYearHistory(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByPersonId query.
+    /// </summary>
+    public static async Task<List<StudentStudyYearHistory>> GetByPersonIdAsync(
+        DatabaseTransaction transaction,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT StudentStudyYearHistoryId, StudentPersonId, AcademicYearId, FromStudyYearId, ToStudyYearId, QualifyingPreservationRecordId, ChangedAt, ChangeReason
+            FROM dbo.StudentStudyYearHistory
+            WHERE PersonId = @PersonId
+            ORDER BY ChangedAt DESC, StudentStudyYearHistoryId DESC;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<StudentStudyYearHistory> items = new List<StudentStudyYearHistory>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapStudentStudyYearHistory(reader));
+        }
+
+        return items;
     }
 
     private static StudentStudyYearHistory MapStudentStudyYearHistory(SqlDataReader reader)

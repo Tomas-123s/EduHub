@@ -21,17 +21,18 @@ public class AssessmentAttemptService
     /// <summary>
     /// Starts the single allowed attempt for an Active course enrollment in a published assessment.
     /// </summary>
-    public long StartAttempt(
+    public async Task<long> StartAttemptAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentId,
         long courseEnrollmentId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         DateTime now = (atUtc ?? DateTime.UtcNow).ToUniversalTime();
 
-        Assessment? assessment = Assessment.GetById(connectionFactory, assessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, assessmentId, cancellationToken: cancellationToken);
         if (assessment is null || !assessment.IsPublished)
         {
             throw new InvalidOperationException("The assessment does not exist or is not published.");
@@ -47,19 +48,19 @@ public class AssessmentAttemptService
             throw new InvalidOperationException("The assessment is closed.");
         }
 
-        Course? course = Course.GetById(connectionFactory, assessment.CourseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, assessment.CourseId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted || !course.IsPublished)
         {
             throw new InvalidOperationException("The assessment's course is not available.");
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, course.TeacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, course.TeacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status != "Active")
         {
             throw new InvalidOperationException("The course's TeacherSpace is not active.");
         }
 
-        CourseEnrollment? enrollment = CourseEnrollment.GetById(connectionFactory, courseEnrollmentId);
+        CourseEnrollment? enrollment = await CourseEnrollment.GetByIdAsync(connectionFactory, courseEnrollmentId, cancellationToken: cancellationToken);
         if (enrollment is null ||
             enrollment.CourseId != course.CourseId ||
             enrollment.Status != "Active" ||
@@ -69,16 +70,16 @@ public class AssessmentAttemptService
                 "Starting an assessment requires an Active enrollment in the assessment's course.");
         }
 
-        SpaceMember? member = SpaceMember.GetById(connectionFactory, enrollment.SpaceMemberId);
+        SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, enrollment.SpaceMemberId, cancellationToken: cancellationToken);
         if (member is null ||
             member.Status != "Active" ||
             member.TeacherSpaceId != course.TeacherSpaceId ||
-            StudentProfile.GetById(connectionFactory, member.PersonId) is null)
+            await StudentProfile.GetByIdAsync(connectionFactory, member.PersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The enrollment does not belong to an Active student member.");
         }
 
-        bool alreadyAttempted = AssessmentAttempt.GetAll(connectionFactory).Any(attempt =>
+        bool alreadyAttempted = (await AssessmentAttempt.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(attempt =>
             attempt.AssessmentId == assessmentId &&
             attempt.CourseEnrollmentId == courseEnrollmentId);
         if (alreadyAttempted)
@@ -86,7 +87,7 @@ public class AssessmentAttemptService
             throw new InvalidOperationException("This enrollment has already started its attempt for the assessment.");
         }
 
-        return AssessmentAttempt.Insert(
+        return await AssessmentAttempt.InsertAsync(
             connectionFactory,
             new AssessmentAttempt
             {
@@ -96,24 +97,25 @@ public class AssessmentAttemptService
                 StartedAt = now,
                 Status = "InProgress",
                 GradingStatus = "NotStarted"
-            });
+            }, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Saves or replaces the student's answer for one question while the attempt is InProgress.
     /// The answer shape must match the question type.
     /// </summary>
-    public long SaveAnswer(
+    public async Task<long> SaveAnswerAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentAttemptId,
         long assessmentQuestionId,
         long? selectedOptionId = null,
         bool? booleanAnswer = null,
-        string? essayText = null)
+        string? essayText = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        AssessmentAttempt? attempt = AssessmentAttempt.GetById(connectionFactory, assessmentAttemptId);
+        AssessmentAttempt? attempt = await AssessmentAttempt.GetByIdAsync(connectionFactory, assessmentAttemptId, cancellationToken: cancellationToken);
         if (attempt is null)
         {
             throw new InvalidOperationException("The assessment attempt does not exist.");
@@ -125,7 +127,7 @@ public class AssessmentAttemptService
         }
 
         DateTime now = DateTime.UtcNow;
-        Assessment? assessment = Assessment.GetById(connectionFactory, attempt.AssessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, attempt.AssessmentId, cancellationToken: cancellationToken);
         if (assessment is null)
         {
             throw new InvalidOperationException("The attempt's assessment no longer exists.");
@@ -133,30 +135,30 @@ public class AssessmentAttemptService
 
         if (IsTimeExpired(assessment, attempt, now))
         {
-            ExpireAttempt(connectionFactory, attempt);
+            await ExpireAttemptAsync(connectionFactory, attempt, cancellationToken: cancellationToken);
             throw new InvalidOperationException("The assessment time limit has expired.");
         }
 
-        AssessmentQuestion? question = AssessmentQuestion.GetById(connectionFactory, assessmentQuestionId);
+        AssessmentQuestion? question = await AssessmentQuestion.GetByIdAsync(connectionFactory, assessmentQuestionId, cancellationToken: cancellationToken);
         if (question is null || question.AssessmentId != attempt.AssessmentId)
         {
             throw new InvalidOperationException("The question does not belong to the attempt's assessment.");
         }
 
-        ValidateAnswerShape(
+        await ValidateAnswerShapeAsync(
             connectionFactory,
             question,
             selectedOptionId,
             booleanAnswer,
-            essayText);
+            essayText, cancellationToken: cancellationToken);
 
-        StudentAnswer? existing = StudentAnswer.GetAll(connectionFactory).FirstOrDefault(answer =>
+        StudentAnswer? existing = (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).FirstOrDefault(answer =>
             answer.AssessmentAttemptId == assessmentAttemptId &&
             answer.AssessmentQuestionId == assessmentQuestionId);
 
         if (existing is null)
         {
-            return StudentAnswer.Insert(
+            return await StudentAnswer.InsertAsync(
                 connectionFactory,
                 new StudentAnswer
                 {
@@ -166,7 +168,7 @@ public class AssessmentAttemptService
                     BooleanAnswer = booleanAnswer,
                     EssayText = essayText,
                     GradingStatus = "Pending"
-                });
+                }, cancellationToken: cancellationToken);
         }
 
         existing.SelectedOptionId = selectedOptionId;
@@ -179,7 +181,7 @@ public class AssessmentAttemptService
         existing.GradedAt = null;
         existing.GraderPersonId = null;
         existing.GraderNameSnapshot = null;
-        StudentAnswer.Update(connectionFactory, existing);
+        await StudentAnswer.UpdateAsync(connectionFactory, existing, cancellationToken: cancellationToken);
         return existing.StudentAnswerId;
     }
 
@@ -187,14 +189,15 @@ public class AssessmentAttemptService
     /// Submits an attempt, auto-grades MultipleChoice and TrueFalse answers, marks essay
     /// answers AwaitingManual, and calculates totals. Reruns are prevented.
     /// </summary>
-    public AssessmentAttempt SubmitAttempt(
+    public async Task<AssessmentAttempt> SubmitAttemptAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentAttemptId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        AssessmentAttempt? attempt = AssessmentAttempt.GetById(connectionFactory, assessmentAttemptId);
+        AssessmentAttempt? attempt = await AssessmentAttempt.GetByIdAsync(connectionFactory, assessmentAttemptId, cancellationToken: cancellationToken);
         if (attempt is null)
         {
             throw new InvalidOperationException("The assessment attempt does not exist.");
@@ -206,7 +209,7 @@ public class AssessmentAttemptService
         }
 
         DateTime now = (atUtc ?? DateTime.UtcNow).ToUniversalTime();
-        Assessment? assessment = Assessment.GetById(connectionFactory, attempt.AssessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, attempt.AssessmentId, cancellationToken: cancellationToken);
         if (assessment is null)
         {
             throw new InvalidOperationException("The attempt's assessment no longer exists.");
@@ -214,17 +217,17 @@ public class AssessmentAttemptService
 
         if (IsTimeExpired(assessment, attempt, now))
         {
-            ExpireAttempt(connectionFactory, attempt);
+            await ExpireAttemptAsync(connectionFactory, attempt, cancellationToken: cancellationToken);
             throw new InvalidOperationException("The assessment time limit has expired.");
         }
 
-        List<AssessmentQuestion> questions = AssessmentQuestion.GetAll(connectionFactory)
+        List<AssessmentQuestion> questions = (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(question => question.AssessmentId == attempt.AssessmentId)
             .ToList();
         Dictionary<long, AssessmentQuestion> questionById = questions.ToDictionary(q => q.AssessmentQuestionId);
         decimal totalMarks = questions.Sum(question => question.MaximumMarks);
 
-        List<StudentAnswer> answers = StudentAnswer.GetAll(connectionFactory)
+        List<StudentAnswer> answers = (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(answer => answer.AssessmentAttemptId == assessmentAttemptId)
             .ToList();
 
@@ -247,7 +250,7 @@ public class AssessmentAttemptService
             }
             else
             {
-                bool isCorrect = IsObjectiveAnswerCorrect(connectionFactory, question, answer);
+                bool isCorrect = await IsObjectiveAnswerCorrectAsync(connectionFactory, question, answer, cancellationToken: cancellationToken);
                 decimal marks = isCorrect ? question.MaximumMarks : 0m;
                 answer.IsCorrect = isCorrect;
                 answer.EarnedMarks = marks;
@@ -256,7 +259,7 @@ public class AssessmentAttemptService
                 earnedMarks += marks;
             }
 
-            StudentAnswer.Update(connectionFactory, answer);
+            await StudentAnswer.UpdateAsync(connectionFactory, answer, cancellationToken: cancellationToken);
         }
 
         attempt.SubmittedAt = now;
@@ -264,26 +267,27 @@ public class AssessmentAttemptService
         attempt.EarnedMarks = earnedMarks;
         attempt.Status = hasManualEssay ? "Submitted" : "Graded";
         attempt.GradingStatus = hasManualEssay ? "PartiallyGraded" : "Complete";
-        AssessmentAttempt.Update(connectionFactory, attempt);
+        await AssessmentAttempt.UpdateAsync(connectionFactory, attempt, cancellationToken: cancellationToken);
 
-        return AssessmentAttempt.GetById(connectionFactory, assessmentAttemptId)
+        return await AssessmentAttempt.GetByIdAsync(connectionFactory, assessmentAttemptId, cancellationToken: cancellationToken)
             ?? throw new InvalidOperationException("The submitted attempt could not be reloaded.");
     }
 
     /// <summary>
     /// Manually grades an essay answer and recalculates the parent attempt status and totals.
     /// </summary>
-    public bool GradeEssayAnswer(
+    public async Task<bool> GradeEssayAnswerAsync(
         DatabaseConnectionFactory connectionFactory,
         long studentAnswerId,
         long graderPersonId,
         decimal earnedMarks,
         string? feedback = null,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        StudentAnswer? answer = StudentAnswer.GetById(connectionFactory, studentAnswerId);
+        StudentAnswer? answer = await StudentAnswer.GetByIdAsync(connectionFactory, studentAnswerId, cancellationToken: cancellationToken);
         if (answer is null)
         {
             return false;
@@ -294,7 +298,7 @@ public class AssessmentAttemptService
             throw new InvalidOperationException("Only an essay answer can be graded manually.");
         }
 
-        AssessmentQuestion? question = AssessmentQuestion.GetById(connectionFactory, answer.AssessmentQuestionId);
+        AssessmentQuestion? question = await AssessmentQuestion.GetByIdAsync(connectionFactory, answer.AssessmentQuestionId, cancellationToken: cancellationToken);
         if (question is null || question.QuestionType != "Essay")
         {
             throw new InvalidOperationException("The answer does not belong to an Essay question.");
@@ -307,7 +311,7 @@ public class AssessmentAttemptService
                 $"Essay marks must be between 0 and {question.MaximumMarks}.");
         }
 
-        AssessmentAttempt? attempt = AssessmentAttempt.GetById(connectionFactory, answer.AssessmentAttemptId);
+        AssessmentAttempt? attempt = await AssessmentAttempt.GetByIdAsync(connectionFactory, answer.AssessmentAttemptId, cancellationToken: cancellationToken);
         if (attempt is null)
         {
             throw new InvalidOperationException("The answer's assessment attempt does not exist.");
@@ -318,15 +322,15 @@ public class AssessmentAttemptService
             throw new InvalidOperationException("Essay grading requires a submitted attempt.");
         }
 
-        Assessment? assessment = Assessment.GetById(connectionFactory, attempt.AssessmentId);
-        Course? course = assessment is null ? null : Course.GetById(connectionFactory, assessment.CourseId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, attempt.AssessmentId, cancellationToken: cancellationToken);
+        Course? course = assessment is null ? null : await Course.GetByIdAsync(connectionFactory, assessment.CourseId, cancellationToken: cancellationToken);
         if (course is null ||
-            !_authorizationService.IsSpaceOwner(connectionFactory, course.TeacherSpaceId, graderPersonId))
+            !await _authorizationService.IsSpaceOwnerAsync(connectionFactory, course.TeacherSpaceId, graderPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can grade essay answers.");
         }
 
-        Person? grader = Person.GetById(connectionFactory, graderPersonId);
+        Person? grader = await Person.GetByIdAsync(connectionFactory, graderPersonId, cancellationToken: cancellationToken);
         if (grader is null)
         {
             throw new InvalidOperationException("The grading person does not exist.");
@@ -340,12 +344,12 @@ public class AssessmentAttemptService
         answer.GradedAt = now;
         answer.GraderPersonId = grader.PersonId;
         answer.GraderNameSnapshot = grader.FullName;
-        StudentAnswer.Update(connectionFactory, answer);
+        await StudentAnswer.UpdateAsync(connectionFactory, answer, cancellationToken: cancellationToken);
 
-        List<AssessmentQuestion> questions = AssessmentQuestion.GetAll(connectionFactory)
+        List<AssessmentQuestion> questions = (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(item => item.AssessmentId == attempt.AssessmentId)
             .ToList();
-        List<StudentAnswer> answers = StudentAnswer.GetAll(connectionFactory)
+        List<StudentAnswer> answers = (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(item => item.AssessmentAttemptId == attempt.AssessmentAttemptId)
             .ToList();
 
@@ -357,7 +361,7 @@ public class AssessmentAttemptService
         attempt.EarnedMarks = totalEarned;
         attempt.Status = stillAwaitingManual ? "Submitted" : "Graded";
         attempt.GradingStatus = stillAwaitingManual ? "PartiallyGraded" : "Complete";
-        AssessmentAttempt.Update(connectionFactory, attempt);
+        await AssessmentAttempt.UpdateAsync(connectionFactory, attempt, cancellationToken: cancellationToken);
 
         return true;
     }
@@ -365,20 +369,21 @@ public class AssessmentAttemptService
     /// <summary>
     /// Marks an InProgress attempt Expired when its optional time limit has passed.
     /// </summary>
-    public bool ExpireAttemptIfNeeded(
+    public async Task<bool> ExpireAttemptIfNeededAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentAttemptId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        AssessmentAttempt? attempt = AssessmentAttempt.GetById(connectionFactory, assessmentAttemptId);
+        AssessmentAttempt? attempt = await AssessmentAttempt.GetByIdAsync(connectionFactory, assessmentAttemptId, cancellationToken: cancellationToken);
         if (attempt is null || attempt.Status != "InProgress")
         {
             return false;
         }
 
-        Assessment? assessment = Assessment.GetById(connectionFactory, attempt.AssessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, attempt.AssessmentId, cancellationToken: cancellationToken);
         if (assessment is null)
         {
             return false;
@@ -390,48 +395,51 @@ public class AssessmentAttemptService
             return false;
         }
 
-        ExpireAttempt(connectionFactory, attempt);
+        await ExpireAttemptAsync(connectionFactory, attempt, cancellationToken: cancellationToken);
         return true;
     }
 
-    public AssessmentAttempt? GetAttempt(DatabaseConnectionFactory connectionFactory, long assessmentAttemptId)
+    public async Task<AssessmentAttempt?> GetAttemptAsync(DatabaseConnectionFactory connectionFactory, long assessmentAttemptId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AssessmentAttempt.GetById(connectionFactory, assessmentAttemptId);
+        return await AssessmentAttempt.GetByIdAsync(connectionFactory, assessmentAttemptId, cancellationToken: cancellationToken);
     }
 
-    public List<AssessmentAttempt> GetAttemptsForEnrollment(
+    public async Task<List<AssessmentAttempt>> GetAttemptsForEnrollmentAsync(
         DatabaseConnectionFactory connectionFactory,
-        long courseEnrollmentId)
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AssessmentAttempt.GetAll(connectionFactory)
+        return (await AssessmentAttempt.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(attempt => attempt.CourseEnrollmentId == courseEnrollmentId)
             .OrderByDescending(attempt => attempt.StartedAt)
             .ToList();
     }
 
-    public List<StudentAnswer> GetAnswers(
+    public async Task<List<StudentAnswer>> GetAnswersAsync(
         DatabaseConnectionFactory connectionFactory,
-        long assessmentAttemptId)
+        long assessmentAttemptId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Dictionary<long, int> questionOrder = AssessmentQuestion.GetAll(connectionFactory)
+        Dictionary<long, int> questionOrder = (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .ToDictionary(question => question.AssessmentQuestionId, question => question.SortOrder);
 
-        return StudentAnswer.GetAll(connectionFactory)
+        return (await StudentAnswer.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(answer => answer.AssessmentAttemptId == assessmentAttemptId)
             .OrderBy(answer => questionOrder.TryGetValue(answer.AssessmentQuestionId, out int order) ? order : int.MaxValue)
             .ToList();
     }
 
-    private static void ValidateAnswerShape(
+    private static async Task ValidateAnswerShapeAsync(
         DatabaseConnectionFactory connectionFactory,
         AssessmentQuestion question,
         long? selectedOptionId,
         bool? booleanAnswer,
-        string? essayText)
+        string? essayText,
+        CancellationToken cancellationToken = default)
     {
         if (question.QuestionType == "MultipleChoice")
         {
@@ -441,7 +449,7 @@ public class AssessmentAttemptService
             }
 
             AssessmentQuestionOption? option =
-                AssessmentQuestionOption.GetById(connectionFactory, selectedOptionId.Value);
+                await AssessmentQuestionOption.GetByIdAsync(connectionFactory, selectedOptionId.Value, cancellationToken: cancellationToken);
             if (option is null || option.AssessmentQuestionId != question.AssessmentQuestionId)
             {
                 throw new InvalidOperationException("The selected option does not belong to this question.");
@@ -467,10 +475,11 @@ public class AssessmentAttemptService
         }
     }
 
-    private static bool IsObjectiveAnswerCorrect(
+    private static async Task<bool> IsObjectiveAnswerCorrectAsync(
         DatabaseConnectionFactory connectionFactory,
         AssessmentQuestion question,
-        StudentAnswer answer)
+        StudentAnswer answer,
+        CancellationToken cancellationToken = default)
     {
         if (question.QuestionType == "MultipleChoice")
         {
@@ -480,7 +489,7 @@ public class AssessmentAttemptService
             }
 
             AssessmentQuestionOption? option =
-                AssessmentQuestionOption.GetById(connectionFactory, answer.SelectedOptionId.Value);
+                await AssessmentQuestionOption.GetByIdAsync(connectionFactory, answer.SelectedOptionId.Value, cancellationToken: cancellationToken);
             return option is not null &&
                    option.AssessmentQuestionId == question.AssessmentQuestionId &&
                    option.IsCorrect;
@@ -509,11 +518,12 @@ public class AssessmentAttemptService
         return nowUtc > deadline;
     }
 
-    private static void ExpireAttempt(
+    private static async Task ExpireAttemptAsync(
         DatabaseConnectionFactory connectionFactory,
-        AssessmentAttempt attempt)
+        AssessmentAttempt attempt,
+        CancellationToken cancellationToken = default)
     {
         attempt.Status = "Expired";
-        AssessmentAttempt.Update(connectionFactory, attempt);
+        await AssessmentAttempt.UpdateAsync(connectionFactory, attempt, cancellationToken: cancellationToken);
     }
 }

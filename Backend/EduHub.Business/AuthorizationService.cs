@@ -13,40 +13,36 @@ public class AuthorizationService
     /// <summary>
     /// Returns true when the person has an Active account with the global PlatformAdmin role.
     /// </summary>
-    public bool IsPlatformAdmin(DatabaseConnectionFactory connectionFactory, long personId)
+    public async Task<bool> IsPlatformAdminAsync(DatabaseConnectionFactory connectionFactory, long personId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        UserAccount? account = UserAccount.GetByPersonId(connectionFactory, personId);
+        UserAccount? account = await UserAccount.GetByPersonIdAsync(connectionFactory, personId, cancellationToken: cancellationToken);
         if (account is null || account.AccountStatus != "Active")
         {
             return false;
         }
 
-        List<Role> roles = Role.GetAll(connectionFactory);
-        HashSet<long> assignedRoleIds = UserRole.GetAll(connectionFactory)
-            .Where(ur => ur.UserAccountId == account.UserAccountId)
-            .Select(ur => ur.RoleId)
-            .ToHashSet();
-
-        return roles.Any(role =>
-            assignedRoleIds.Contains(role.RoleId) &&
-            role.Scope == "Global" &&
-            role.IsActive &&
-            role.Name == "PlatformAdmin");
+        return await Role.IsAssignedToUserAsync(
+            connectionFactory,
+            account.UserAccountId,
+            "Global",
+            "PlatformAdmin",
+            cancellationToken);
     }
 
     /// <summary>
     /// Returns true when the person is an Active TeacherSpace owner.
     /// </summary>
-    public bool IsSpaceOwner(
+    public async Task<bool> IsSpaceOwnerAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
-        long personId)
+        long personId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
         return space is not null && space.OwnerPersonId == personId;
     }
 
@@ -54,10 +50,11 @@ public class AuthorizationService
     /// Checks a global permission through the person's active global roles.
     /// PlatformAdmin always has platform permissions.
     /// </summary>
-    public bool HasPlatformPermission(
+    public async Task<bool> HasPlatformPermissionAsync(
         DatabaseConnectionFactory connectionFactory,
         long personId,
-        string permissionKey)
+        string permissionKey,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -66,69 +63,67 @@ public class AuthorizationService
             throw new ArgumentException("Permission key is required.", nameof(permissionKey));
         }
 
-        if (IsPlatformAdmin(connectionFactory, personId))
+        if (await IsPlatformAdminAsync(connectionFactory, personId, cancellationToken: cancellationToken))
         {
             return true;
         }
 
-        UserAccount? account = UserAccount.GetByPersonId(connectionFactory, personId);
+        UserAccount? account = await UserAccount.GetByPersonIdAsync(connectionFactory, personId, cancellationToken: cancellationToken);
         if (account is null || account.AccountStatus != "Active")
         {
             return false;
         }
 
-        Permission? permission = Permission.GetAll(connectionFactory)
-            .FirstOrDefault(p => p.PermissionKey == permissionKey && p.Scope == "Global");
-        if (permission is null)
+        Permission? permission = await Permission.GetByPermissionKeyAsync(
+            connectionFactory,
+            permissionKey,
+            cancellationToken: cancellationToken);
+        if (permission is null || permission.Scope != "Global")
         {
             return false;
         }
 
-        HashSet<long> assignedRoleIds = UserRole.GetAll(connectionFactory)
-            .Where(ur => ur.UserAccountId == account.UserAccountId)
-            .Select(ur => ur.RoleId)
-            .ToHashSet();
-
-        HashSet<long> activeGlobalRoleIds = Role.GetAll(connectionFactory)
-            .Where(role => role.Scope == "Global" && role.IsActive)
-            .Select(role => role.RoleId)
-            .ToHashSet();
-
-        return RolePermission.GetAll(connectionFactory).Any(rp =>
-            rp.PermissionId == permission.PermissionId &&
-            assignedRoleIds.Contains(rp.RoleId) &&
-            activeGlobalRoleIds.Contains(rp.RoleId));
+        return await RolePermission.HasForActiveGlobalRoleAsync(
+            connectionFactory,
+            account.UserAccountId,
+            permission.PermissionId,
+            cancellationToken);
     }
 
     /// <summary>
     /// Returns the effective TeacherSpace permission keys for an active member.
     /// </summary>
-    public HashSet<string> GetTeacherSpacePermissions(
+    public async Task<HashSet<string>> GetTeacherSpacePermissionsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long spaceMemberId)
+        long spaceMemberId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
 
-        SpaceMember? member = SpaceMember.GetById(connectionFactory, spaceMemberId);
+        SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, spaceMemberId, cancellationToken: cancellationToken);
         if (member is null || member.Status != "Active")
         {
             return result;
         }
 
-        Role? role = Role.GetById(connectionFactory, member.RoleId);
+        Role? role = await Role.GetByIdAsync(connectionFactory, member.RoleId, cancellationToken: cancellationToken);
         if (role is null || !role.IsActive || role.Scope != "TeacherSpace")
         {
             return result;
         }
 
-        Dictionary<long, string> permissionKeys = Permission.GetAll(connectionFactory)
-            .Where(p => p.Scope == "TeacherSpace")
+        Dictionary<long, string> permissionKeys = (await Permission.GetByScopeAsync(
+                connectionFactory,
+                "TeacherSpace",
+                cancellationToken: cancellationToken))
             .ToDictionary(p => p.PermissionId, p => p.PermissionKey);
 
-        HashSet<long> rolePermissionIds = RolePermission.GetAll(connectionFactory)
-            .Where(rp => rp.RoleId == role.RoleId)
+        HashSet<long> rolePermissionIds = (await RolePermission.GetByRoleIdAsync(
+                connectionFactory,
+                role.RoleId,
+                cancellationToken: cancellationToken))
             .Select(rp => rp.PermissionId)
             .ToHashSet();
 
@@ -140,9 +135,10 @@ public class AuthorizationService
             }
         }
 
-        List<SpaceMemberPermission> overrides = SpaceMemberPermission.GetAll(connectionFactory)
-            .Where(p => p.SpaceMemberId == member.SpaceMemberId)
-            .ToList();
+        List<SpaceMemberPermission> overrides = await SpaceMemberPermission.GetBySpaceMemberIdAsync(
+            connectionFactory,
+            member.SpaceMemberId,
+            cancellationToken: cancellationToken);
 
         foreach (SpaceMemberPermission item in overrides.Where(p => p.Effect == "Allow"))
         {
@@ -166,10 +162,11 @@ public class AuthorizationService
     /// <summary>
     /// Checks one permission for an active member of an Active TeacherSpace.
     /// </summary>
-    public bool HasTeacherSpacePermission(
+    public async Task<bool> HasTeacherSpacePermissionAsync(
         DatabaseConnectionFactory connectionFactory,
         long spaceMemberId,
-        string permissionKey)
+        string permissionKey,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -178,18 +175,18 @@ public class AuthorizationService
             throw new ArgumentException("Permission key is required.", nameof(permissionKey));
         }
 
-        SpaceMember? member = SpaceMember.GetById(connectionFactory, spaceMemberId);
+        SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, spaceMemberId, cancellationToken: cancellationToken);
         if (member is null || member.Status != "Active")
         {
             return false;
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, member.TeacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, member.TeacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status != "Active")
         {
             return false;
         }
 
-        return GetTeacherSpacePermissions(connectionFactory, spaceMemberId).Contains(permissionKey);
+        return (await GetTeacherSpacePermissionsAsync(connectionFactory, spaceMemberId, cancellationToken: cancellationToken)).Contains(permissionKey);
     }
 }

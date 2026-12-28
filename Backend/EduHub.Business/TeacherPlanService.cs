@@ -9,7 +9,7 @@ namespace EduHub.Business;
 /// </summary>
 public class TeacherPlanService
 {
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         string name,
         decimal price,
@@ -18,13 +18,14 @@ public class TeacherPlanService
         int? maxVideos,
         decimal? maxStorageGB,
         int? maxCourses,
-        bool isActive = true)
+        bool isActive = true,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         TeacherPlan plan = new TeacherPlan
         {
-            Name = name?.Trim() ?? string.Empty,
+            Name = InputValidator.RequireText(name, nameof(name), 100),
             Price = price,
             DurationDays = durationDays,
             MaxStudents = maxStudents,
@@ -35,80 +36,89 @@ public class TeacherPlanService
         };
 
         Validate(plan);
-        return TeacherPlan.Insert(connectionFactory, plan);
+        return await TeacherPlan.InsertAsync(connectionFactory, plan, cancellationToken: cancellationToken);
     }
 
-    public bool Update(DatabaseConnectionFactory connectionFactory, TeacherPlan plan)
+    /// <summary>
+    /// Updates a plan using explicit editable fields.
+    /// </summary>
+    public async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherPlanId,
+        string name,
+        decimal price,
+        short durationDays,
+        int? maxStudents,
+        int? maxVideos,
+        decimal? maxStorageGB,
+        int? maxCourses,
+        bool isActive,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        ArgumentNullException.ThrowIfNull(plan);
 
-        if (plan.TeacherPlanId <= 0)
+        if (teacherPlanId <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(plan), "TeacherPlanId must be positive.");
+            throw new ArgumentOutOfRangeException(nameof(teacherPlanId), "TeacherPlanId must be positive.");
         }
 
         TeacherPlan normalized = new TeacherPlan
         {
-            TeacherPlanId = plan.TeacherPlanId,
-            Name = plan.Name?.Trim() ?? string.Empty,
-            Price = plan.Price,
-            DurationDays = plan.DurationDays,
-            MaxStudents = plan.MaxStudents,
-            MaxVideos = plan.MaxVideos,
-            MaxStorageGB = plan.MaxStorageGB,
-            MaxCourses = plan.MaxCourses,
-            IsActive = plan.IsActive
+            TeacherPlanId = teacherPlanId,
+            Name = InputValidator.RequireText(name, nameof(name), 100),
+            Price = price,
+            DurationDays = durationDays,
+            MaxStudents = maxStudents,
+            MaxVideos = maxVideos,
+            MaxStorageGB = maxStorageGB,
+            MaxCourses = maxCourses,
+            IsActive = isActive
         };
 
         Validate(normalized);
-        return TeacherPlan.Update(connectionFactory, normalized);
+        return await TeacherPlan.UpdateAsync(connectionFactory, normalized, cancellationToken: cancellationToken);
     }
 
-    public bool SetActive(
+    public async Task<bool> SetActiveAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherPlanId,
-        bool isActive)
+        bool isActive,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherPlan? plan = TeacherPlan.GetById(connectionFactory, teacherPlanId);
+        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(connectionFactory, teacherPlanId, cancellationToken: cancellationToken);
         if (plan is null)
         {
             return false;
         }
 
         plan.IsActive = isActive;
-        return TeacherPlan.Update(connectionFactory, plan);
+        return await TeacherPlan.UpdateAsync(connectionFactory, plan, cancellationToken: cancellationToken);
     }
 
-    public TeacherPlan? GetById(DatabaseConnectionFactory connectionFactory, long teacherPlanId)
+    public async Task<TeacherPlan?> GetByIdAsync(DatabaseConnectionFactory connectionFactory, long teacherPlanId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherPlan.GetById(connectionFactory, teacherPlanId);
+        return await TeacherPlan.GetByIdAsync(connectionFactory, teacherPlanId, cancellationToken: cancellationToken);
     }
 
-    public List<TeacherPlan> GetAll(DatabaseConnectionFactory connectionFactory)
+    public async Task<List<TeacherPlan>> GetAllAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherPlan.GetAll(connectionFactory);
+        return await TeacherPlan.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
     }
 
     private static void Validate(TeacherPlan plan)
     {
-        if (string.IsNullOrWhiteSpace(plan.Name) || plan.Name.Length > 100)
-        {
-            throw new ArgumentException("Plan name is required and must be 100 characters or fewer.");
-        }
-
         if (plan.Price < 0)
         {
-            throw new ArgumentException("Plan price cannot be negative.");
+            throw new ArgumentException("Plan price cannot be negative.", nameof(plan));
         }
 
         if (plan.DurationDays <= 0)
         {
-            throw new ArgumentException("Plan duration must be greater than zero days.");
+            throw new ArgumentException("Plan duration must be greater than zero days.", nameof(plan));
         }
 
         if (plan.MaxStudents is < 0 ||
@@ -116,7 +126,7 @@ public class TeacherPlanService
             plan.MaxStorageGB is < 0 ||
             plan.MaxCourses is < 0)
         {
-            throw new ArgumentException("Plan quota limits cannot be negative. Use NULL for unlimited.");
+            throw new ArgumentException("Plan quota limits cannot be negative. Use NULL for unlimited.", nameof(plan));
         }
     }
 }

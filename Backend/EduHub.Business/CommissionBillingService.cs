@@ -9,6 +9,8 @@ namespace EduHub.Business;
 /// </summary>
 public class CommissionBillingService
 {
+    private static readonly string[] DueDateChangeTypes = { "Extension", "Exception" };
+
     private readonly AuthorizationService _authorizationService;
 
     public CommissionBillingService(AuthorizationService authorizationService)
@@ -21,54 +23,53 @@ public class CommissionBillingService
     /// Generates one monthly statement for a TeacherSpace and all course dues for that month.
     /// Throws when the statement already exists to prevent duplicate financial records.
     /// </summary>
-    public long GenerateMonthlyStatement(
+    public async Task<long> GenerateMonthlyStatementAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         int billingYear,
         int billingMonth,
-        DateTime? generatedAtUtc = null)
+        DateTime? generatedAtUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (billingMonth < 1 || billingMonth > 12)
-        {
-            throw new ArgumentOutOfRangeException(nameof(billingMonth), "Billing month must be between 1 and 12.");
-        }
+        InputValidator.RequireRange(billingMonth, nameof(billingMonth), 1, 12);
+        InputValidator.RequireRange(billingYear, nameof(billingYear), 1, 9999);
 
-        if (billingYear < 1 || billingYear > 9999)
-        {
-            throw new ArgumentOutOfRangeException(nameof(billingYear), "Billing year is invalid.");
-        }
-
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
         if (space is null)
         {
             throw new InvalidOperationException("The TeacherSpace does not exist.");
         }
 
-        Person? teacher = Person.GetById(connectionFactory, space.OwnerPersonId);
+        Person? teacher = await Person.GetByIdAsync(connectionFactory, space.OwnerPersonId, cancellationToken: cancellationToken);
         if (teacher is null)
         {
             throw new InvalidOperationException("The TeacherSpace owner does not exist.");
         }
 
-        bool exists = MonthlyCommissionStatement.GetAll(connectionFactory).Any(statement =>
-            statement.TeacherSpaceIdSnapshot == teacherSpaceId &&
-            statement.BillingYear == billingYear &&
-            statement.BillingMonth == billingMonth);
-        if (exists)
-        {
-            throw new InvalidOperationException("A monthly statement already exists for this space and month.");
-        }
-
-        DateTime periodStart = new DateTime(billingYear, billingMonth, 1);
-        DateTime periodEnd = periodStart.AddMonths(1).AddDays(-1);
+        DateTime periodStart = new DateTime(billingYear, billingMonth, 1, 0, 0, 0, DateTimeKind.Utc);
+        DateTime nextPeriodStart = periodStart.AddMonths(1);
+        DateTime periodEnd = nextPeriodStart.AddDays(-1);
         DateTime dueAt = periodEnd.Date.AddDays(7);
         DateTime generatedAt = (generatedAtUtc ?? DateTime.UtcNow).ToUniversalTime();
 
-        long statementId = MonthlyCommissionStatement.Insert(
-            connectionFactory,
-            new MonthlyCommissionStatement
+        try
+        {
+            await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+
+            MonthlyCommissionStatement? existing = await MonthlyCommissionStatement.GetByTeacherSpaceAndPeriodAsync(
+                transaction,
+                teacherSpaceId,
+                (short)billingYear,
+                (byte)billingMonth,
+                cancellationToken: cancellationToken);
+            if (existing is not null)
+            {
+                throw new InvalidOperationException("A monthly statement already exists for this space and month.");
+            }
+
+            MonthlyCommissionStatement statement = new MonthlyCommissionStatement
             {
                 TeacherSpaceId = space.TeacherSpaceId,
                 TeacherSpaceIdSnapshot = space.TeacherSpaceId,
@@ -84,84 +85,91 @@ public class CommissionBillingService
                 CurrentDueAt = dueAt,
                 Status = "Generated",
                 TotalAmountDue = 0m
-            });
+            };
 
-        List<CourseCommissionStudent> countedStudents = CourseCommissionStudent.GetAll(connectionFactory)
-            .Where(item =>
-                item.MonthlyCourseDueId is null &&
-                item.FirstEnrolledAt.Year == billingYear &&
-                item.FirstEnrolledAt.Month == billingMonth)
-            .Where(item =>
+            long statementId = await MonthlyCommissionStatement.InsertAsync(
+                transaction,
+                statement,
+                cancellationToken: cancellationToken);
+
+            List<CourseCommissionStudent> candidates = await CourseCommissionStudent.GetUnbilledForTeacherSpaceInPeriodAsync(
+                transaction,
+                teacherSpaceId,
+                periodStart,
+                nextPeriodStart,
+                cancellationToken: cancellationToken);
+
+            decimal totalDue = 0m;
+            foreach (IGrouping<long, CourseCommissionStudent> group in candidates.GroupBy(item => item.CourseIdSnapshot))
             {
-                Course? course = Course.GetById(connectionFactory, item.CourseIdSnapshot);
-                return course is not null && course.TeacherSpaceId == teacherSpaceId;
-            })
-            .ToList();
+                CourseCommissionStudent first = group.First();
+                int counted = group.Count();
+                decimal amount = group.Sum(item => item.CommissionAmountSnapshot);
 
-        decimal totalDue = 0m;
-        foreach (IGrouping<long, CourseCommissionStudent> group in countedStudents.GroupBy(item => item.CourseIdSnapshot))
-        {
-            CourseCommissionStudent first = group.First();
-            Course? course = Course.GetById(connectionFactory, first.CourseIdSnapshot);
-            int counted = group.Count();
-            decimal amount = group.Sum(item => item.CommissionAmountSnapshot);
+                long courseDueId = await MonthlyCourseDue.InsertAsync(
+                    transaction,
+                    new MonthlyCourseDue
+                    {
+                        MonthlyCommissionStatementId = statementId,
+                        CourseId = first.CourseIdSnapshot,
+                        CourseIdSnapshot = first.CourseIdSnapshot,
+                        CourseTitleSnapshot = first.CourseTitleSnapshot,
+                        CountedStudentCount = counted,
+                        AmountDue = amount
+                    }, cancellationToken: cancellationToken);
 
-            long courseDueId = MonthlyCourseDue.Insert(
-                connectionFactory,
-                new MonthlyCourseDue
+                foreach (CourseCommissionStudent item in group)
                 {
-                    MonthlyCommissionStatementId = statementId,
-                    CourseId = course?.CourseId,
-                    CourseIdSnapshot = first.CourseIdSnapshot,
-                    CourseTitleSnapshot = first.CourseTitleSnapshot,
-                    CountedStudentCount = counted,
-                    AmountDue = amount
-                });
+                    item.MonthlyCourseDueId = courseDueId;
+                    await CourseCommissionStudent.UpdateAsync(transaction, item, cancellationToken: cancellationToken);
+                }
 
-            foreach (CourseCommissionStudent item in group)
-            {
-                item.MonthlyCourseDueId = courseDueId;
-                CourseCommissionStudent.Update(connectionFactory, item);
+                totalDue += amount;
             }
 
-            totalDue += amount;
+            statement.MonthlyCommissionStatementId = statementId;
+            statement.TotalAmountDue = totalDue;
+            statement.GeneratedAt = generatedAt;
+            await MonthlyCommissionStatement.UpdateAsync(transaction, statement, cancellationToken: cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+            return statementId;
         }
-
-        MonthlyCommissionStatement? statement =
-            MonthlyCommissionStatement.GetById(connectionFactory, statementId)
-            ?? throw new InvalidOperationException("The generated statement could not be loaded.");
-
-        statement.TotalAmountDue = totalDue;
-        statement.GeneratedAt = generatedAt;
-        MonthlyCommissionStatement.Update(connectionFactory, statement);
-        return statementId;
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "A monthly statement already exists for this space and month.",
+                exception);
+        }
     }
 
     /// <summary>
     /// Extends an exception or sets a new due date as PlatformAdmin and preserves an audit row.
     /// </summary>
-    public long ChangeDueDate(
+    public async Task<long> ChangeDueDateAsync(
         DatabaseConnectionFactory connectionFactory,
         long statementId,
         string changeType,
         DateTime newDueAt,
         string reason,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (changeType != "Extension" && changeType != "Exception")
-        {
-            throw new ArgumentException("Change type must be Extension or Exception.", nameof(changeType));
-        }
+        string cleanChangeType = InputValidator.RequireChoice(changeType, DueDateChangeTypes, nameof(changeType));
 
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, actorPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can change a commission due date.");
         }
 
+        string cleanReason = InputValidator.RequireText(reason, nameof(reason), 1000);
+        Person actor = await GetActorAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
         MonthlyCommissionStatement? statement =
-            MonthlyCommissionStatement.GetById(connectionFactory, statementId);
+            await MonthlyCommissionStatement.GetByIdAsync(transaction, statementId, cancellationToken: cancellationToken);
         if (statement is null)
         {
             throw new InvalidOperationException("The commission statement does not exist.");
@@ -178,46 +186,50 @@ public class CommissionBillingService
             throw new ArgumentException("The new due date must be after the current due date.", nameof(newDueAt));
         }
 
-        string cleanReason = ValidateReason(reason);
-        Person actor = GetActor(connectionFactory, actorPersonId);
-
-        long changeId = CommissionDueDateChange.Insert(
-            connectionFactory,
+        long changeId = await CommissionDueDateChange.InsertAsync(
+            transaction,
             new CommissionDueDateChange
             {
                 MonthlyCommissionStatementId = statementId,
-                ChangeType = changeType,
+                ChangeType = cleanChangeType,
                 PreviousDueAt = statement.CurrentDueAt,
                 NewDueAt = newDue,
                 Reason = cleanReason,
                 ChangedByPersonId = actor.PersonId,
                 ChangedByNameSnapshot = actor.FullName
-            });
+            }, cancellationToken: cancellationToken);
 
         statement.CurrentDueAt = newDue;
-        statement.Status = changeType == "Exception" ? "PendingPayment" : statement.Status;
-        MonthlyCommissionStatement.Update(connectionFactory, statement);
+        statement.Status = cleanChangeType == "Exception" ? "PendingPayment" : statement.Status;
+        await MonthlyCommissionStatement.UpdateAsync(transaction, statement, cancellationToken: cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
         return changeId;
     }
 
     /// <summary>
     /// Waives a statement as PlatformAdmin and records the previous due date.
     /// </summary>
-    public long Waive(
+    public async Task<long> WaiveAsync(
         DatabaseConnectionFactory connectionFactory,
         long statementId,
         string reason,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, actorPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can waive a commission statement.");
         }
 
+        string cleanReason = InputValidator.RequireText(reason, nameof(reason), 1000);
+        Person actor = await GetActorAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken);
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
         MonthlyCommissionStatement? statement =
-            MonthlyCommissionStatement.GetById(connectionFactory, statementId);
+            await MonthlyCommissionStatement.GetByIdAsync(transaction, statementId, cancellationToken: cancellationToken);
         if (statement is null)
         {
             throw new InvalidOperationException("The commission statement does not exist.");
@@ -228,11 +240,8 @@ public class CommissionBillingService
             throw new InvalidOperationException("A Confirmed statement cannot be waived.");
         }
 
-        string cleanReason = ValidateReason(reason);
-        Person actor = GetActor(connectionFactory, actorPersonId);
-
-        long changeId = CommissionDueDateChange.Insert(
-            connectionFactory,
+        long changeId = await CommissionDueDateChange.InsertAsync(
+            transaction,
             new CommissionDueDateChange
             {
                 MonthlyCommissionStatementId = statementId,
@@ -242,22 +251,25 @@ public class CommissionBillingService
                 Reason = cleanReason,
                 ChangedByPersonId = actor.PersonId,
                 ChangedByNameSnapshot = actor.FullName
-            });
+            }, cancellationToken: cancellationToken);
 
         statement.Status = "Waived";
-        MonthlyCommissionStatement.Update(connectionFactory, statement);
+        await MonthlyCommissionStatement.UpdateAsync(transaction, statement, cancellationToken: cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
         return changeId;
     }
 
-    public bool MarkOverdueIfNeeded(
+    public async Task<bool> MarkOverdueIfNeededAsync(
         DatabaseConnectionFactory connectionFactory,
         long statementId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         MonthlyCommissionStatement? statement =
-            MonthlyCommissionStatement.GetById(connectionFactory, statementId);
+            await MonthlyCommissionStatement.GetByIdAsync(connectionFactory, statementId, cancellationToken: cancellationToken);
         if (statement is null)
         {
             return false;
@@ -275,41 +287,36 @@ public class CommissionBillingService
         }
 
         statement.Status = "Overdue";
-        return MonthlyCommissionStatement.Update(connectionFactory, statement);
+        return await MonthlyCommissionStatement.UpdateAsync(connectionFactory, statement, cancellationToken: cancellationToken);
     }
 
-    public MonthlyCommissionStatement? GetStatement(
+    public async Task<MonthlyCommissionStatement?> GetStatementAsync(
         DatabaseConnectionFactory connectionFactory,
-        long statementId)
+        long statementId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return MonthlyCommissionStatement.GetById(connectionFactory, statementId);
+        return await MonthlyCommissionStatement.GetByIdAsync(connectionFactory, statementId, cancellationToken: cancellationToken);
     }
 
-    public List<MonthlyCourseDue> GetCourseDues(
+    public async Task<List<MonthlyCourseDue>> GetCourseDuesAsync(
         DatabaseConnectionFactory connectionFactory,
-        long statementId)
+        long statementId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return MonthlyCourseDue.GetAll(connectionFactory)
-            .Where(due => due.MonthlyCommissionStatementId == statementId)
-            .ToList();
+        return await MonthlyCourseDue.GetByStatementIdAsync(
+            connectionFactory,
+            statementId,
+            cancellationToken: cancellationToken);
     }
 
-    private static string ValidateReason(string? reason)
+    private static async Task<Person> GetActorAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
-        string clean = reason?.Trim() ?? string.Empty;
-        if (clean.Length == 0 || clean.Length > 1000)
-        {
-            throw new ArgumentException("Reason is required and must be 1000 characters or fewer.", nameof(reason));
-        }
-
-        return clean;
-    }
-
-    private static Person GetActor(DatabaseConnectionFactory connectionFactory, long actorPersonId)
-    {
-        return Person.GetById(connectionFactory, actorPersonId)
+        return await Person.GetByIdAsync(connectionFactory, actorPersonId, cancellationToken: cancellationToken)
             ?? throw new InvalidOperationException("The actor person does not exist.");
     }
 }

@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -33,57 +33,130 @@ public class CourseCommissionSetting
     /// <summary>
     /// Returns all rows from dbo.CourseCommissionSettings ordered by primary key.
     /// </summary>
-    public static List<CourseCommissionSetting> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<CourseCommissionSetting>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<CourseCommissionSetting>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<CourseCommissionSetting>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT CourseCommissionSettingId, CourseId, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, CommissionType, CommissionValue, EffectiveFrom, EffectiveTo, ConfiguredByPersonId, CreatedAt
             FROM dbo.CourseCommissionSettings
             ORDER BY CourseCommissionSettingId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<CourseCommissionSetting> items = new List<CourseCommissionSetting>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapCourseCommissionSetting(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static CourseCommissionSetting? GetById(DatabaseConnectionFactory connectionFactory, long courseCommissionSettingId)
+    public static async Task<CourseCommissionSetting?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseCommissionSettingId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, courseCommissionSettingId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<CourseCommissionSetting?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long courseCommissionSettingId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, courseCommissionSettingId, cancellationToken);
+    }
+
+    private static async Task<CourseCommissionSetting?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long courseCommissionSettingId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT CourseCommissionSettingId, CourseId, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, CommissionType, CommissionValue, EffectiveFrom, EffectiveTo, ConfiguredByPersonId, CreatedAt
             FROM dbo.CourseCommissionSettings
             WHERE CourseCommissionSettingId = @CourseCommissionSettingId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseCommissionSettingId", SqlDbType.BigInt, courseCommissionSettingId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapCourseCommissionSetting(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.CourseCommissionSettings and returns the generated CourseCommissionSettingId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, CourseCommissionSetting entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CourseCommissionSetting entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        CourseCommissionSetting entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CourseCommissionSetting entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -92,10 +165,8 @@ public class CourseCommissionSetting
             OUTPUT INSERTED.CourseCommissionSettingId
             VALUES (@CourseId, @CourseIdSnapshot, @CourseTitleSnapshot, @TeacherSpaceIdSnapshot, @CommissionType, @CommissionValue, @EffectiveFrom, @EffectiveTo, @ConfiguredByPersonId);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseId", SqlDbType.BigInt, entity.CourseId);
         AddParameter(command, "@CourseIdSnapshot", SqlDbType.BigInt, entity.CourseIdSnapshot);
         AddParameter(command, "@CourseTitleSnapshot", SqlDbType.NVarChar, entity.CourseTitleSnapshot, size: 200);
@@ -106,19 +177,45 @@ public class CourseCommissionSetting
         AddParameter(command, "@EffectiveTo", SqlDbType.DateTime2, entity.EffectiveTo);
         AddParameter(command, "@ConfiguredByPersonId", SqlDbType.BigInt, entity.ConfiguredByPersonId);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, CourseCommissionSetting entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CourseCommissionSetting entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        CourseCommissionSetting entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CourseCommissionSetting entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -135,10 +232,8 @@ public class CourseCommissionSetting
             ConfiguredByPersonId = @ConfiguredByPersonId
             WHERE CourseCommissionSettingId = @CourseCommissionSettingId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseId", SqlDbType.BigInt, entity.CourseId);
         AddParameter(command, "@CourseIdSnapshot", SqlDbType.BigInt, entity.CourseIdSnapshot);
         AddParameter(command, "@CourseTitleSnapshot", SqlDbType.NVarChar, entity.CourseTitleSnapshot, size: 200);
@@ -150,25 +245,135 @@ public class CourseCommissionSetting
         AddParameter(command, "@ConfiguredByPersonId", SqlDbType.BigInt, entity.ConfiguredByPersonId);
         AddParameter(command, "@CourseCommissionSettingId", SqlDbType.BigInt, entity.CourseCommissionSettingId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long courseCommissionSettingId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseCommissionSettingId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, courseCommissionSettingId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long courseCommissionSettingId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, courseCommissionSettingId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long courseCommissionSettingId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.CourseCommissionSettings
             WHERE CourseCommissionSettingId = @CourseCommissionSettingId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseCommissionSettingId", SqlDbType.BigInt, courseCommissionSettingId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByCourseId query.
+    /// </summary>
+    public static async Task<List<CourseCommissionSetting>> GetByCourseIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT CourseCommissionSettingId, CourseId, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, CommissionType, CommissionValue, EffectiveFrom, EffectiveTo, ConfiguredByPersonId, CreatedAt
+            FROM dbo.CourseCommissionSettings
+            WHERE CourseId = @CourseId
+            ORDER BY EffectiveFrom DESC, CourseCommissionSettingId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@CourseId", SqlDbType.BigInt, courseId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<CourseCommissionSetting> items = new List<CourseCommissionSetting>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapCourseCommissionSetting(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Returns one row using the GetCurrentByCourseId lookup, or null when no row exists.
+    /// </summary>
+    public static async Task<CourseCommissionSetting?> GetCurrentByCourseIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT CourseCommissionSettingId, CourseId, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, CommissionType, CommissionValue, EffectiveFrom, EffectiveTo, ConfiguredByPersonId, CreatedAt
+            FROM dbo.CourseCommissionSettings
+            WHERE CourseId = @CourseId AND EffectiveTo IS NULL
+            ORDER BY EffectiveFrom DESC, CourseCommissionSettingId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@CourseId", SqlDbType.BigInt, courseId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapCourseCommissionSetting(reader);
+    }
+
+    /// <summary>
+    /// Runs GetCurrentByCourseId inside an existing database transaction.
+    /// </summary>
+    public static async Task<CourseCommissionSetting?> GetCurrentByCourseIdAsync(
+        DatabaseTransaction transaction,
+        long courseId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT CourseCommissionSettingId, CourseId, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, CommissionType, CommissionValue, EffectiveFrom, EffectiveTo, ConfiguredByPersonId, CreatedAt
+            FROM dbo.CourseCommissionSettings
+            WHERE CourseId = @CourseId AND EffectiveTo IS NULL
+            ORDER BY EffectiveFrom DESC, CourseCommissionSettingId DESC;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@CourseId", SqlDbType.BigInt, courseId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapCourseCommissionSetting(reader);
     }
 
     private static CourseCommissionSetting MapCourseCommissionSetting(SqlDataReader reader)

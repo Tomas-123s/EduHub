@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -25,57 +25,130 @@ public class AssessmentQuestionImage
     /// <summary>
     /// Returns all rows from dbo.AssessmentQuestionImages ordered by primary key.
     /// </summary>
-    public static List<AssessmentQuestionImage> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<AssessmentQuestionImage>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<AssessmentQuestionImage>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<AssessmentQuestionImage>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT AssessmentQuestionImageId, AssessmentQuestionId, ImageData, ImageContentType, OriginalFileName, SortOrder, CreatedAt
             FROM dbo.AssessmentQuestionImages
             ORDER BY AssessmentQuestionImageId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<AssessmentQuestionImage> items = new List<AssessmentQuestionImage>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapAssessmentQuestionImage(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static AssessmentQuestionImage? GetById(DatabaseConnectionFactory connectionFactory, long assessmentQuestionImageId)
+    public static async Task<AssessmentQuestionImage?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentQuestionImageId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, assessmentQuestionImageId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<AssessmentQuestionImage?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long assessmentQuestionImageId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, assessmentQuestionImageId, cancellationToken);
+    }
+
+    private static async Task<AssessmentQuestionImage?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long assessmentQuestionImageId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT AssessmentQuestionImageId, AssessmentQuestionId, ImageData, ImageContentType, OriginalFileName, SortOrder, CreatedAt
             FROM dbo.AssessmentQuestionImages
             WHERE AssessmentQuestionImageId = @AssessmentQuestionImageId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentQuestionImageId", SqlDbType.BigInt, assessmentQuestionImageId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapAssessmentQuestionImage(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.AssessmentQuestionImages and returns the generated AssessmentQuestionImageId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, AssessmentQuestionImage entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        AssessmentQuestionImage entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        AssessmentQuestionImage entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        AssessmentQuestionImage entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -84,29 +157,53 @@ public class AssessmentQuestionImage
             OUTPUT INSERTED.AssessmentQuestionImageId
             VALUES (@AssessmentQuestionId, @ImageData, @ImageContentType, @OriginalFileName, @SortOrder);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentQuestionId", SqlDbType.BigInt, entity.AssessmentQuestionId);
         AddParameter(command, "@ImageData", SqlDbType.VarBinary, entity.ImageData, size: -1);
         AddParameter(command, "@ImageContentType", SqlDbType.NVarChar, entity.ImageContentType, size: 100);
         AddParameter(command, "@OriginalFileName", SqlDbType.NVarChar, entity.OriginalFileName, size: 255);
         AddParameter(command, "@SortOrder", SqlDbType.Int, entity.SortOrder);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, AssessmentQuestionImage entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        AssessmentQuestionImage entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        AssessmentQuestionImage entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        AssessmentQuestionImage entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -119,10 +216,8 @@ public class AssessmentQuestionImage
             SortOrder = @SortOrder
             WHERE AssessmentQuestionImageId = @AssessmentQuestionImageId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentQuestionId", SqlDbType.BigInt, entity.AssessmentQuestionId);
         AddParameter(command, "@ImageData", SqlDbType.VarBinary, entity.ImageData, size: -1);
         AddParameter(command, "@ImageContentType", SqlDbType.NVarChar, entity.ImageContentType, size: 100);
@@ -130,25 +225,108 @@ public class AssessmentQuestionImage
         AddParameter(command, "@SortOrder", SqlDbType.Int, entity.SortOrder);
         AddParameter(command, "@AssessmentQuestionImageId", SqlDbType.BigInt, entity.AssessmentQuestionImageId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long assessmentQuestionImageId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentQuestionImageId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, assessmentQuestionImageId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long assessmentQuestionImageId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, assessmentQuestionImageId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long assessmentQuestionImageId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.AssessmentQuestionImages
             WHERE AssessmentQuestionImageId = @AssessmentQuestionImageId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentQuestionImageId", SqlDbType.BigInt, assessmentQuestionImageId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByQuestionId query.
+    /// </summary>
+    public static async Task<List<AssessmentQuestionImage>> GetByQuestionIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentQuestionId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT AssessmentQuestionImageId, AssessmentQuestionId, ImageData, ImageContentType, OriginalFileName, SortOrder, CreatedAt
+            FROM dbo.AssessmentQuestionImages
+            WHERE AssessmentQuestionId = @AssessmentQuestionId
+            ORDER BY SortOrder, AssessmentQuestionImageId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@AssessmentQuestionId", SqlDbType.BigInt, assessmentQuestionId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<AssessmentQuestionImage> items = new List<AssessmentQuestionImage>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapAssessmentQuestionImage(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByQuestionId query inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<AssessmentQuestionImage>> GetByQuestionIdAsync(
+        DatabaseTransaction transaction,
+        long assessmentQuestionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT AssessmentQuestionImageId, AssessmentQuestionId, ImageData, ImageContentType, OriginalFileName, SortOrder, CreatedAt
+            FROM dbo.AssessmentQuestionImages
+            WHERE AssessmentQuestionId = @AssessmentQuestionId
+            ORDER BY SortOrder, AssessmentQuestionImageId;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@AssessmentQuestionId", SqlDbType.BigInt, assessmentQuestionId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<AssessmentQuestionImage> items = new List<AssessmentQuestionImage>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapAssessmentQuestionImage(reader));
+        }
+
+        return items;
     }
 
     private static AssessmentQuestionImage MapAssessmentQuestionImage(SqlDataReader reader)

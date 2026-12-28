@@ -11,16 +11,16 @@ public class AcademicYearService
     /// <summary>
     /// Returns all academic years ordered by AcademicYearId.
     /// </summary>
-    public List<AcademicYear> GetAll(DatabaseConnectionFactory connectionFactory)
+    public async Task<List<AcademicYear>> GetAllAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return AcademicYear.GetAll(connectionFactory);
+        return await AcademicYear.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Returns one academic year by its identifier, or null when it does not exist.
     /// </summary>
-    public AcademicYear? GetById(DatabaseConnectionFactory connectionFactory, long academicYearId)
+    public async Task<AcademicYear?> GetByIdAsync(DatabaseConnectionFactory connectionFactory, long academicYearId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -29,13 +29,13 @@ public class AcademicYearService
             throw new ArgumentOutOfRangeException(nameof(academicYearId), "AcademicYearId must be positive.");
         }
 
-        return AcademicYear.GetById(connectionFactory, academicYearId);
+        return await AcademicYear.GetByIdAsync(connectionFactory, academicYearId, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Validates and creates an academic year, returning its generated AcademicYearId.
     /// </summary>
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         string name,
         DateTime startDate,
@@ -43,13 +43,14 @@ public class AcademicYearService
         short preservationGracePeriodDays,
         decimal? preservationPrice,
         bool isPreservationActive,
-        bool isActive)
+        bool isActive,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         AcademicYear academicYear = new AcademicYear
         {
-            Name = name?.Trim() ?? string.Empty,
+            Name = InputValidator.RequireText(name, nameof(name), 50),
             StartDate = startDate.Date,
             EndDate = endDate.Date,
             PreservationGracePeriodDays = preservationGracePeriodDays,
@@ -59,51 +60,50 @@ public class AcademicYearService
         };
 
         Validate(academicYear);
-        return AcademicYear.Insert(connectionFactory, academicYear);
+        return await AcademicYear.InsertAsync(connectionFactory, academicYear, cancellationToken: cancellationToken);
     }
 
     /// <summary>
-    /// Validates and updates an existing academic year.
+    /// Validates and updates an existing academic year using explicit editable fields.
     /// Returns true when a row was updated, or false when the AcademicYearId was not found.
     /// </summary>
-    public bool Update(DatabaseConnectionFactory connectionFactory, AcademicYear academicYear)
+    public async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long academicYearId,
+        string name,
+        DateTime startDate,
+        DateTime endDate,
+        short preservationGracePeriodDays,
+        decimal? preservationPrice,
+        bool isPreservationActive,
+        bool isActive,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        ArgumentNullException.ThrowIfNull(academicYear);
 
-        if (academicYear.AcademicYearId <= 0)
+        if (academicYearId <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(academicYear), "AcademicYearId must be positive.");
+            throw new ArgumentOutOfRangeException(nameof(academicYearId), "AcademicYearId must be positive.");
         }
 
         AcademicYear normalized = new AcademicYear
         {
-            AcademicYearId = academicYear.AcademicYearId,
-            Name = academicYear.Name?.Trim() ?? string.Empty,
-            StartDate = academicYear.StartDate.Date,
-            EndDate = academicYear.EndDate.Date,
-            PreservationGracePeriodDays = academicYear.PreservationGracePeriodDays,
-            PreservationPrice = academicYear.PreservationPrice,
-            IsPreservationActive = academicYear.IsPreservationActive,
-            IsActive = academicYear.IsActive
+            AcademicYearId = academicYearId,
+            Name = InputValidator.RequireText(name, nameof(name), 50),
+            StartDate = startDate.Date,
+            EndDate = endDate.Date,
+            PreservationGracePeriodDays = preservationGracePeriodDays,
+            PreservationPrice = preservationPrice,
+            IsPreservationActive = isPreservationActive,
+            IsActive = isActive
         };
 
         Validate(normalized);
-        return AcademicYear.Update(connectionFactory, normalized);
+        return await AcademicYear.UpdateAsync(connectionFactory, normalized, cancellationToken: cancellationToken);
     }
 
     private static void Validate(AcademicYear academicYear)
     {
-        if (string.IsNullOrWhiteSpace(academicYear.Name))
-        {
-            throw new ArgumentException("Academic year name is required.", nameof(academicYear));
-        }
-
-        if (academicYear.Name.Length > 50)
-        {
-            throw new ArgumentException("Academic year name must be 50 characters or fewer.", nameof(academicYear));
-        }
-
         if (academicYear.StartDate >= academicYear.EndDate)
         {
             throw new ArgumentException("Academic year start date must be before its end date.", nameof(academicYear));

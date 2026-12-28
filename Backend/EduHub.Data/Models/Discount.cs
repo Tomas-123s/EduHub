@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -29,21 +29,74 @@ public class Discount
     /// <summary>
     /// Returns all rows from dbo.Discounts ordered by primary key.
     /// </summary>
-    public static List<Discount> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<Discount>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<Discount>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<Discount>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT DiscountId, TeacherSpaceId, Name, DiscountType, DiscountValue, StartsAt, ExpiresAt, IsActive, CreatedAt
             FROM dbo.Discounts
             ORDER BY DiscountId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<Discount> items = new List<Discount>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapDiscount(reader));
+        }
+
+        return items;
+    
+    }
+
+    /// <summary>
+    /// Returns all discounts for one TeacherSpace ordered by primary key.
+    /// </summary>
+    public static async Task<List<Discount>> GetByTeacherSpaceIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT DiscountId, TeacherSpaceId, Name, DiscountType, DiscountValue, StartsAt, ExpiresAt, IsActive, CreatedAt
+            FROM dbo.Discounts
+            WHERE TeacherSpaceId = @TeacherSpaceId
+            ORDER BY DiscountId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<Discount> items = new List<Discount>();
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapDiscount(reader));
         }
@@ -54,32 +107,81 @@ public class Discount
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static Discount? GetById(DatabaseConnectionFactory connectionFactory, long discountId)
+    public static async Task<Discount?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long discountId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, discountId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<Discount?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long discountId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, discountId, cancellationToken);
+    }
+
+    private static async Task<Discount?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long discountId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT DiscountId, TeacherSpaceId, Name, DiscountType, DiscountValue, StartsAt, ExpiresAt, IsActive, CreatedAt
             FROM dbo.Discounts
             WHERE DiscountId = @DiscountId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@DiscountId", SqlDbType.BigInt, discountId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapDiscount(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.Discounts and returns the generated DiscountId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, Discount entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        Discount entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        Discount entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        Discount entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -88,10 +190,8 @@ public class Discount
             OUTPUT INSERTED.DiscountId
             VALUES (@TeacherSpaceId, @Name, @DiscountType, @DiscountValue, @StartsAt, @ExpiresAt, @IsActive);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, entity.TeacherSpaceId);
         AddParameter(command, "@Name", SqlDbType.NVarChar, entity.Name, size: 150);
         AddParameter(command, "@DiscountType", SqlDbType.NVarChar, entity.DiscountType, size: 20);
@@ -100,19 +200,45 @@ public class Discount
         AddParameter(command, "@ExpiresAt", SqlDbType.DateTime2, entity.ExpiresAt);
         AddParameter(command, "@IsActive", SqlDbType.Bit, entity.IsActive);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, Discount entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        Discount entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        Discount entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        Discount entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -127,10 +253,8 @@ public class Discount
             IsActive = @IsActive
             WHERE DiscountId = @DiscountId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, entity.TeacherSpaceId);
         AddParameter(command, "@Name", SqlDbType.NVarChar, entity.Name, size: 150);
         AddParameter(command, "@DiscountType", SqlDbType.NVarChar, entity.DiscountType, size: 20);
@@ -140,25 +264,50 @@ public class Discount
         AddParameter(command, "@IsActive", SqlDbType.Bit, entity.IsActive);
         AddParameter(command, "@DiscountId", SqlDbType.BigInt, entity.DiscountId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long discountId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long discountId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, discountId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long discountId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, discountId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long discountId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.Discounts
             WHERE DiscountId = @DiscountId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@DiscountId", SqlDbType.BigInt, discountId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     private static Discount MapDiscount(SqlDataReader reader)

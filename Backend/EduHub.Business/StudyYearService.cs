@@ -12,16 +12,16 @@ public class StudyYearService
     /// <summary>
     /// Returns all study years ordered by StudyYearId.
     /// </summary>
-    public List<StudyYear> GetAll(DatabaseConnectionFactory connectionFactory)
+    public async Task<List<StudyYear>> GetAllAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return StudyYear.GetAll(connectionFactory);
+        return await StudyYear.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Returns one study year by its identifier, or null when it does not exist.
     /// </summary>
-    public StudyYear? GetById(DatabaseConnectionFactory connectionFactory, byte studyYearId)
+    public async Task<StudyYear?> GetByIdAsync(DatabaseConnectionFactory connectionFactory, byte studyYearId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -32,7 +32,7 @@ public class StudyYearService
                 "StudyYearId must be between 1 and 12.");
         }
 
-        return StudyYear.GetById(connectionFactory, studyYearId);
+        return await StudyYear.GetByIdAsync(connectionFactory, studyYearId, cancellationToken: cancellationToken);
     }
 
     /// <summary>
@@ -40,14 +40,14 @@ public class StudyYearService
     /// Returns null when the current study year does not exist or has no next year
     /// (Secondary 3 is the final grade).
     /// </summary>
-    public StudyYear? GetNextStudyYear(DatabaseConnectionFactory connectionFactory, byte currentStudyYearId)
+    public async Task<StudyYear?> GetNextStudyYearAsync(DatabaseConnectionFactory connectionFactory, byte currentStudyYearId, CancellationToken cancellationToken = default)
     {
-        StudyYear? current = GetById(connectionFactory, currentStudyYearId);
+        StudyYear? current = await GetByIdAsync(connectionFactory, currentStudyYearId, cancellationToken: cancellationToken);
         if (current?.NextStudyYearId is null)
         {
             return null;
         }
 
-        return StudyYear.GetById(connectionFactory, current.NextStudyYearId.Value);
+        return await StudyYear.GetByIdAsync(connectionFactory, current.NextStudyYearId.Value, cancellationToken: cancellationToken);
     }
 }

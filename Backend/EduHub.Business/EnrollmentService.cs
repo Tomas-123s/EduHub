@@ -9,6 +9,9 @@ namespace EduHub.Business;
 /// </summary>
 public class EnrollmentService
 {
+    private static readonly string[] EnrollmentModes = { "Online", "Offline" };
+    private static readonly string[] OpenStatuses = { "Pending", "Active" };
+
     private readonly CommissionSettingService _commissionSettingService;
 
     public EnrollmentService(CommissionSettingService commissionSettingService)
@@ -21,20 +24,18 @@ public class EnrollmentService
     /// Creates a Pending enrollment. Only a confirmed course payment later activates access.
     /// The lifetime commission snapshot is created on the student's first enrollment.
     /// </summary>
-    public long Enroll(
+    public async Task<long> EnrollAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
         long spaceMemberId,
-        string mode)
+        string mode,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (mode != "Online" && mode != "Offline")
-        {
-            throw new ArgumentException("Enrollment mode must be Online or Offline.", nameof(mode));
-        }
+        string cleanMode = InputValidator.RequireChoice(mode, EnrollmentModes, nameof(mode));
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted)
         {
             throw new InvalidOperationException("The course does not exist or is deleted.");
@@ -45,56 +46,63 @@ public class EnrollmentService
             throw new InvalidOperationException("Students can only enroll in a published course.");
         }
 
-        SpaceMember? member = SpaceMember.GetById(connectionFactory, spaceMemberId);
+        SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, spaceMemberId, cancellationToken: cancellationToken);
         if (member is null || member.Status != "Active" || member.TeacherSpaceId != course.TeacherSpaceId)
         {
             throw new InvalidOperationException(
                 "Enrollment requires an Active membership in the course's TeacherSpace.");
         }
 
-        if (StudentProfile.GetById(connectionFactory, member.PersonId) is null)
+        if (await StudentProfile.GetByIdAsync(connectionFactory, member.PersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("Only a student member can enroll in a course.");
         }
 
-        bool duplicateOpenEnrollment = CourseEnrollment.GetAll(connectionFactory).Any(enrollment =>
-            enrollment.CourseId == courseId &&
-            enrollment.SpaceMemberId == spaceMemberId &&
-            (enrollment.Status == "Pending" || enrollment.Status == "Active"));
+        if (await _commissionSettingService.GetCurrentAsync(connectionFactory, courseId, cancellationToken: cancellationToken) is null)
+        {
+            throw new InvalidOperationException("The course has no current commission setting.");
+        }
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+
+        List<CourseEnrollment> pairEnrollments = await CourseEnrollment.GetByCourseAndSpaceMemberAsync(
+            transaction,
+            courseId,
+            spaceMemberId,
+            cancellationToken: cancellationToken);
+        bool duplicateOpenEnrollment = pairEnrollments.Any(enrollment =>
+            OpenStatuses.Contains(enrollment.Status, StringComparer.Ordinal));
         if (duplicateOpenEnrollment)
         {
             throw new InvalidOperationException("The student already has a Pending or Active enrollment in this course.");
         }
 
-        if (_commissionSettingService.GetCurrent(connectionFactory, courseId) is null)
-        {
-            throw new InvalidOperationException("The course has no current commission setting.");
-        }
-
-        long enrollmentId = CourseEnrollment.Insert(
-            connectionFactory,
+        long enrollmentId = await CourseEnrollment.InsertAsync(
+            transaction,
             new CourseEnrollment
             {
                 CourseId = courseId,
                 SpaceMemberId = spaceMemberId,
-                Mode = mode,
+                Mode = cleanMode,
                 Status = "Pending"
-            });
+            }, cancellationToken: cancellationToken);
 
-        _commissionSettingService.RecordFirstEnrollment(connectionFactory, enrollmentId);
+        await _commissionSettingService.RecordFirstEnrollmentAsync(transaction, enrollmentId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return enrollmentId;
     }
 
     /// <summary>
     /// Activates a Pending enrollment after its payment is confirmed.
     /// </summary>
-    public bool ActivateAfterConfirmedPayment(
+    public async Task<bool> ActivateAfterConfirmedPaymentAsync(
         DatabaseConnectionFactory connectionFactory,
-        long courseEnrollmentId)
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        CourseEnrollment? enrollment = CourseEnrollment.GetById(connectionFactory, courseEnrollmentId);
+        CourseEnrollment? enrollment = await CourseEnrollment.GetByIdAsync(connectionFactory, courseEnrollmentId, cancellationToken: cancellationToken);
         if (enrollment is null)
         {
             return false;
@@ -112,41 +120,75 @@ public class EnrollmentService
 
         enrollment.Status = "Active";
         enrollment.EndedAt = null;
-        return CourseEnrollment.Update(connectionFactory, enrollment);
+        try
+        {
+            return await CourseEnrollment.UpdateAsync(connectionFactory, enrollment, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "The student already has an Active enrollment in this course.",
+                exception);
+        }
     }
 
-    public bool Cancel(DatabaseConnectionFactory connectionFactory, long courseEnrollmentId)
+    public async Task<bool> CancelAsync(DatabaseConnectionFactory connectionFactory, long courseEnrollmentId, CancellationToken cancellationToken = default)
     {
-        return CloseEnrollment(connectionFactory, courseEnrollmentId, "Cancelled", new[] { "Pending", "Active" });
+        return await CloseEnrollmentAsync(connectionFactory, courseEnrollmentId, "Cancelled", new[] { "Pending", "Active" }, cancellationToken: cancellationToken);
     }
 
-    public bool Complete(DatabaseConnectionFactory connectionFactory, long courseEnrollmentId)
+    public async Task<bool> CompleteAsync(DatabaseConnectionFactory connectionFactory, long courseEnrollmentId, CancellationToken cancellationToken = default)
     {
-        return CloseEnrollment(connectionFactory, courseEnrollmentId, "Completed", new[] { "Active" });
+        return await CloseEnrollmentAsync(connectionFactory, courseEnrollmentId, "Completed", new[] { "Active" }, cancellationToken: cancellationToken);
     }
 
-    public CourseEnrollment? GetActiveEnrollment(
+    public async Task<CourseEnrollment?> GetActiveEnrollmentAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
-        long spaceMemberId)
+        long spaceMemberId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return CourseEnrollment.GetAll(connectionFactory)
-            .FirstOrDefault(enrollment =>
-                enrollment.CourseId == courseId &&
-                enrollment.SpaceMemberId == spaceMemberId &&
-                enrollment.Status == "Active");
+        return (await CourseEnrollment.GetByCourseAndSpaceMemberAsync(
+                connectionFactory,
+                courseId,
+                spaceMemberId,
+                cancellationToken: cancellationToken))
+            .FirstOrDefault(enrollment => enrollment.Status == "Active");
     }
 
-    private static bool CloseEnrollment(
+    /// <summary>
+    /// Returns one page of enrollments for a member, newest first.
+    /// </summary>
+    public async Task<PagedResult<CourseEnrollment>> GetPageBySpaceMemberIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long spaceMemberId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        (int offset, int validatedPageSize) = InputValidator.ValidatePage(pageNumber, pageSize);
+        (List<CourseEnrollment> items, int totalCount) = await CourseEnrollment.GetPageBySpaceMemberIdAsync(
+            connectionFactory,
+            spaceMemberId,
+            offset,
+            validatedPageSize,
+            cancellationToken);
+
+        return new PagedResult<CourseEnrollment>(items, pageNumber, validatedPageSize, totalCount);
+    }
+
+    private static async Task<bool> CloseEnrollmentAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseEnrollmentId,
         string newStatus,
-        string[] allowedCurrentStatuses)
+        string[] allowedCurrentStatuses,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        CourseEnrollment? enrollment = CourseEnrollment.GetById(connectionFactory, courseEnrollmentId);
+        CourseEnrollment? enrollment = await CourseEnrollment.GetByIdAsync(connectionFactory, courseEnrollmentId, cancellationToken: cancellationToken);
         if (enrollment is null)
         {
             return false;
@@ -160,6 +202,6 @@ public class EnrollmentService
 
         enrollment.Status = newStatus;
         enrollment.EndedAt = DateTime.UtcNow;
-        return CourseEnrollment.Update(connectionFactory, enrollment);
+        return await CourseEnrollment.UpdateAsync(connectionFactory, enrollment, cancellationToken: cancellationToken);
     }
 }

@@ -14,85 +14,57 @@ public class ReceiptImageCleanupService
     /// Deletes image bytes whose retention deadline has passed and records ImageDeletedAt.
     /// Returns the number of receipt rows cleaned.
     /// </summary>
-    public int CleanupDueImages(DatabaseConnectionFactory connectionFactory, DateTime? atUtc = null)
+    public async Task<int> CleanupDueImagesAsync(DatabaseConnectionFactory connectionFactory, DateTime? atUtc = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         DateTime now = (atUtc ?? DateTime.UtcNow).ToUniversalTime();
         int cleaned = 0;
 
-        foreach (CoursePaymentReceipt receipt in CoursePaymentReceipt.GetAll(connectionFactory))
+        foreach (CoursePaymentReceipt receipt in await CoursePaymentReceipt.GetDueForImageCleanupAsync(
+                     connectionFactory, now, cancellationToken: cancellationToken))
         {
-            if (!IsDue(receipt.ImageData, receipt.ImageDeleteAfter, receipt.ImageDeletedAt, now))
-            {
-                continue;
-            }
-
             receipt.ImageData = null;
             receipt.ImageDeletedAt = now;
-            if (CoursePaymentReceipt.Update(connectionFactory, receipt))
+            if (await CoursePaymentReceipt.UpdateAsync(connectionFactory, receipt, cancellationToken: cancellationToken))
             {
                 cleaned++;
             }
         }
 
-        foreach (TeacherSubscriptionPaymentReceipt receipt in TeacherSubscriptionPaymentReceipt.GetAll(connectionFactory))
+        foreach (TeacherSubscriptionPaymentReceipt receipt in await TeacherSubscriptionPaymentReceipt.GetDueForImageCleanupAsync(
+                     connectionFactory, now, cancellationToken: cancellationToken))
         {
-            if (!IsDue(receipt.ImageData, receipt.ImageDeleteAfter, receipt.ImageDeletedAt, now))
-            {
-                continue;
-            }
-
             receipt.ImageData = null;
             receipt.ImageDeletedAt = now;
-            if (TeacherSubscriptionPaymentReceipt.Update(connectionFactory, receipt))
+            if (await TeacherSubscriptionPaymentReceipt.UpdateAsync(connectionFactory, receipt, cancellationToken: cancellationToken))
             {
                 cleaned++;
             }
         }
 
-        foreach (PreservationReceiptSubmission receipt in PreservationReceiptSubmission.GetAll(connectionFactory))
+        foreach (PreservationReceiptSubmission receipt in await PreservationReceiptSubmission.GetDueForImageCleanupAsync(
+                     connectionFactory, now, cancellationToken: cancellationToken))
         {
-            if (!IsDue(receipt.ImageData, receipt.ImageDeleteAfter, receipt.ImageDeletedAt, now))
-            {
-                continue;
-            }
-
             receipt.ImageData = null;
             receipt.ImageDeletedAt = now;
-            if (PreservationReceiptSubmission.Update(connectionFactory, receipt))
+            if (await PreservationReceiptSubmission.UpdateAsync(connectionFactory, receipt, cancellationToken: cancellationToken))
             {
                 cleaned++;
             }
         }
 
-        foreach (MonthlyCommissionSettlementReceipt receipt in MonthlyCommissionSettlementReceipt.GetAll(connectionFactory))
+        foreach (MonthlyCommissionSettlementReceipt receipt in await MonthlyCommissionSettlementReceipt.GetDueForImageCleanupAsync(
+                     connectionFactory, now, cancellationToken: cancellationToken))
         {
-            if (!IsDue(receipt.ImageData, receipt.ImageDeleteAfter, receipt.ImageDeletedAt, now))
-            {
-                continue;
-            }
-
             receipt.ImageData = null;
             receipt.ImageDeletedAt = now;
-            if (MonthlyCommissionSettlementReceipt.Update(connectionFactory, receipt))
+            if (await MonthlyCommissionSettlementReceipt.UpdateAsync(connectionFactory, receipt, cancellationToken: cancellationToken))
             {
                 cleaned++;
             }
         }
 
         return cleaned;
-    }
-
-    private static bool IsDue(
-        byte[]? imageData,
-        DateTime? imageDeleteAfter,
-        DateTime? imageDeletedAt,
-        DateTime nowUtc)
-    {
-        return imageData is not null &&
-               imageDeletedAt is null &&
-               imageDeleteAfter is not null &&
-               imageDeleteAfter <= nowUtc;
     }
 }

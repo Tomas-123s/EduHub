@@ -12,33 +12,32 @@ public class TeacherSpaceService
     /// <summary>
     /// Creates the single TeacherSpace owned by a teacher.
     /// </summary>
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         long ownerPersonId,
-        string name)
+        string name,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        string cleanName = name?.Trim() ?? string.Empty;
-        if (cleanName.Length == 0 || cleanName.Length > 200)
-        {
-            throw new ArgumentException("TeacherSpace name is required and must be 200 characters or fewer.", nameof(name));
-        }
+        string cleanName = InputValidator.RequireText(name, nameof(name), 200);
 
-        if (TeacherProfile.GetById(connectionFactory, ownerPersonId) is null)
+        if (await TeacherProfile.GetByIdAsync(connectionFactory, ownerPersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The owner must have a TeacherProfile.");
         }
 
-        UserAccount? account = UserAccount.GetByPersonId(connectionFactory, ownerPersonId);
+        UserAccount? account = await UserAccount.GetByPersonIdAsync(connectionFactory, ownerPersonId, cancellationToken: cancellationToken);
         if (account is null || account.AccountType != "Teacher" || account.AccountStatus != "Active")
         {
             throw new InvalidOperationException("The owner must have an Active Teacher account.");
         }
 
-        bool alreadyHasSpace = TeacherSpace.GetAll(connectionFactory)
-            .Any(space => space.OwnerPersonId == ownerPersonId);
-        if (alreadyHasSpace)
+        TeacherSpace? existing = await TeacherSpace.GetByOwnerPersonIdAsync(
+            connectionFactory,
+            ownerPersonId,
+            cancellationToken: cancellationToken);
+        if (existing is not null)
         {
             throw new InvalidOperationException("Each teacher can own only one TeacherSpace.");
         }
@@ -50,45 +49,68 @@ public class TeacherSpaceService
             Status = "Active"
         };
 
-        return TeacherSpace.Insert(connectionFactory, space);
+        try
+        {
+            return await TeacherSpace.InsertAsync(connectionFactory, space, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("Each teacher can own only one TeacherSpace.", exception);
+        }
     }
 
-    public TeacherSpace? GetById(DatabaseConnectionFactory connectionFactory, long teacherSpaceId)
+    public async Task<TeacherSpace?> GetByIdAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        return await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
     }
 
-    public TeacherSpace? GetByOwner(DatabaseConnectionFactory connectionFactory, long ownerPersonId)
+    public async Task<TeacherSpace?> GetByOwnerAsync(DatabaseConnectionFactory connectionFactory, long ownerPersonId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSpace.GetAll(connectionFactory)
-            .FirstOrDefault(space => space.OwnerPersonId == ownerPersonId);
+        return await TeacherSpace.GetByOwnerPersonIdAsync(connectionFactory, ownerPersonId, cancellationToken: cancellationToken);
     }
 
-    public List<TeacherSpace> GetAll(DatabaseConnectionFactory connectionFactory)
+    public async Task<List<TeacherSpace>> GetAllAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSpace.GetAll(connectionFactory);
+        return await TeacherSpace.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns one page of TeacherSpaces.
+    /// </summary>
+    public async Task<PagedResult<TeacherSpace>> GetPageAsync(
+        DatabaseConnectionFactory connectionFactory,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        (int offset, int validatedPageSize) = InputValidator.ValidatePage(pageNumber, pageSize);
+        (List<TeacherSpace> items, int totalCount) = await TeacherSpace.GetPageAsync(
+            connectionFactory,
+            offset,
+            validatedPageSize,
+            cancellationToken);
+
+        return new PagedResult<TeacherSpace>(items, pageNumber, validatedPageSize, totalCount);
     }
 
     /// <summary>
     /// Renames a TeacherSpace that is not deleted.
     /// </summary>
-    public bool UpdateName(
+    public async Task<bool> UpdateNameAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
-        string name)
+        string name,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        string cleanName = name?.Trim() ?? string.Empty;
-        if (cleanName.Length == 0 || cleanName.Length > 200)
-        {
-            throw new ArgumentException("TeacherSpace name is required and must be 200 characters or fewer.", nameof(name));
-        }
+        string cleanName = InputValidator.RequireText(name, nameof(name), 200);
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
         if (space is null)
         {
             return false;
@@ -100,6 +122,6 @@ public class TeacherSpaceService
         }
 
         space.Name = cleanName;
-        return TeacherSpace.Update(connectionFactory, space);
+        return await TeacherSpace.UpdateAsync(connectionFactory, space, cancellationToken: cancellationToken);
     }
 }

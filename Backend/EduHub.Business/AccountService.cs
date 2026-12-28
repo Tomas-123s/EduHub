@@ -24,14 +24,15 @@ public class AccountService
     /// Validates and registers a person, login account, and matching profile.
     /// A study year is required only for Student accounts.
     /// </summary>
-    public UserAccount Register(
+    public async Task<UserAccount> RegisterAsync(
         DatabaseConnectionFactory connectionFactory,
         string fullName,
         string phone,
         string? email,
         string password,
         string accountType,
-        byte? studentStudyYearId = null)
+        byte? studentStudyYearId = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -83,18 +84,18 @@ public class AccountService
                 nameof(studentStudyYearId));
         }
 
-        if (UserAccount.GetByLoginPhone(connectionFactory, cleanPhone) is not null)
+        if (await UserAccount.GetByLoginPhoneAsync(connectionFactory, cleanPhone, cancellationToken: cancellationToken) is not null)
         {
             throw new InvalidOperationException("An account with this login phone already exists.");
         }
 
         if (normalizedEmail is not null &&
-            UserAccount.GetByNormalizedEmail(connectionFactory, normalizedEmail) is not null)
+            await UserAccount.GetByNormalizedEmailAsync(connectionFactory, normalizedEmail, cancellationToken: cancellationToken) is not null)
         {
             throw new InvalidOperationException("An account with this email already exists.");
         }
 
-        long personId = Person.Insert(connectionFactory, cleanFullName, cleanPhone, normalizedEmail);
+        long personId = await Person.InsertAsync(connectionFactory, cleanFullName, cleanPhone, normalizedEmail, cancellationToken: cancellationToken);
 
         PasswordService passwordService = _passwordService;
         UserAccount accountForHash = new UserAccount
@@ -106,25 +107,25 @@ public class AccountService
         };
 
         string passwordHash = passwordService.HashPassword(accountForHash, password);
-        long userAccountId = UserAccount.Insert(
+        long userAccountId = await UserAccount.InsertAsync(
             connectionFactory,
             personId,
             cleanPhone,
             normalizedEmail,
             passwordHash,
-            cleanAccountType);
+            cleanAccountType, cancellationToken: cancellationToken);
 
         bool profileCreated = cleanAccountType switch
         {
-            "Teacher" => TeacherProfile.Insert(connectionFactory, new TeacherProfile { PersonId = personId }),
-            "Assistant" => AssistantProfile.Insert(connectionFactory, new AssistantProfile { PersonId = personId }),
-            "Student" => StudentProfile.Insert(
+            "Teacher" => await TeacherProfile.InsertAsync(connectionFactory, new TeacherProfile { PersonId = personId }, cancellationToken: cancellationToken),
+            "Assistant" => await AssistantProfile.InsertAsync(connectionFactory, new AssistantProfile { PersonId = personId }, cancellationToken: cancellationToken),
+            "Student" => await StudentProfile.InsertAsync(
                 connectionFactory,
                 new StudentProfile
                 {
                     PersonId = personId,
                     CurrentStudyYearId = studentStudyYearId!.Value
-                }),
+                }, cancellationToken: cancellationToken),
             _ => false
         };
 
@@ -139,13 +140,13 @@ public class AccountService
         return accountForHash;
     }
 
-    public UserAccount? GetAccountByPersonId(DatabaseConnectionFactory connectionFactory, long personId)
+    public async Task<UserAccount?> GetAccountByPersonIdAsync(DatabaseConnectionFactory connectionFactory, long personId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return UserAccount.GetByPersonId(connectionFactory, personId);
+        return await UserAccount.GetByPersonIdAsync(connectionFactory, personId, cancellationToken: cancellationToken);
     }
 
-    public UserAccount? GetAccountByPhone(DatabaseConnectionFactory connectionFactory, string phone)
+    public async Task<UserAccount?> GetAccountByPhoneAsync(DatabaseConnectionFactory connectionFactory, string phone, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -154,18 +155,19 @@ public class AccountService
             return null;
         }
 
-        return UserAccount.GetByLoginPhone(connectionFactory, phone.Trim());
+        return await UserAccount.GetByLoginPhoneAsync(connectionFactory, phone.Trim(), cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Updates the common person details with the same validation used at registration.
     /// </summary>
-    public bool UpdatePerson(
+    public async Task<bool> UpdatePersonAsync(
         DatabaseConnectionFactory connectionFactory,
         long personId,
         string fullName,
         string phone,
-        string? email)
+        string? email,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -188,12 +190,12 @@ public class AccountService
             throw new ArgumentException("Email format is invalid.", nameof(email));
         }
 
-        if (Person.GetById(connectionFactory, personId) is null)
+        if (await Person.GetByIdAsync(connectionFactory, personId, cancellationToken: cancellationToken) is null)
         {
             return false;
         }
 
-        return Person.Update(
+        return await Person.UpdateAsync(
             connectionFactory,
             new Person
             {
@@ -201,16 +203,17 @@ public class AccountService
                 FullName = cleanFullName,
                 Phone = cleanPhone,
                 Email = normalizedEmail
-            });
+            }, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Changes an account status. Physical account deletion is not supported.
     /// </summary>
-    public bool ChangeStatus(
+    public async Task<bool> ChangeStatusAsync(
         DatabaseConnectionFactory connectionFactory,
         long userAccountId,
-        string newStatus)
+        string newStatus,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -221,22 +224,23 @@ public class AccountService
                 nameof(newStatus));
         }
 
-        if (UserAccount.GetById(connectionFactory, userAccountId) is null)
+        if (await UserAccount.GetByIdAsync(connectionFactory, userAccountId, cancellationToken: cancellationToken) is null)
         {
             return false;
         }
 
-        return UserAccount.UpdateStatus(connectionFactory, userAccountId, newStatus);
+        return await UserAccount.UpdateStatusAsync(connectionFactory, userAccountId, newStatus, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Verifies the current password and stores a new password hash.
     /// </summary>
-    public bool ChangePassword(
+    public async Task<bool> ChangePasswordAsync(
         DatabaseConnectionFactory connectionFactory,
         long userAccountId,
         string currentPassword,
-        string newPassword)
+        string newPassword,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -245,7 +249,7 @@ public class AccountService
             throw new ArgumentException("Current and new passwords are required.");
         }
 
-        UserAccount? account = UserAccount.GetById(connectionFactory, userAccountId);
+        UserAccount? account = await UserAccount.GetByIdAsync(connectionFactory, userAccountId, cancellationToken: cancellationToken);
         if (account is null)
         {
             return false;
@@ -257,7 +261,7 @@ public class AccountService
         }
 
         string newHash = _passwordService.HashPassword(account, newPassword);
-        return UserAccount.UpdatePasswordHash(connectionFactory, userAccountId, newHash);
+        return await UserAccount.UpdatePasswordHashAsync(connectionFactory, userAccountId, newHash, cancellationToken: cancellationToken);
     }
 
     private static string? NormalizeEmail(string? email)

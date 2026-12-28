@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -29,57 +29,130 @@ public class TeacherSpaceStatusHistory
     /// <summary>
     /// Returns all rows from dbo.TeacherSpaceStatusHistory ordered by primary key.
     /// </summary>
-    public static List<TeacherSpaceStatusHistory> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<TeacherSpaceStatusHistory>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<TeacherSpaceStatusHistory>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<TeacherSpaceStatusHistory>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT TeacherSpaceStatusHistoryId, TeacherSpaceId, OldStatus, NewStatus, SpaceBlockingReasonId, ActorPersonId, ActorNameSnapshot, ChangedAt, Reason
             FROM dbo.TeacherSpaceStatusHistory
             ORDER BY TeacherSpaceStatusHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<TeacherSpaceStatusHistory> items = new List<TeacherSpaceStatusHistory>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapTeacherSpaceStatusHistory(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static TeacherSpaceStatusHistory? GetById(DatabaseConnectionFactory connectionFactory, long teacherSpaceStatusHistoryId)
+    public static async Task<TeacherSpaceStatusHistory?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceStatusHistoryId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, teacherSpaceStatusHistoryId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<TeacherSpaceStatusHistory?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long teacherSpaceStatusHistoryId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, teacherSpaceStatusHistoryId, cancellationToken);
+    }
+
+    private static async Task<TeacherSpaceStatusHistory?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long teacherSpaceStatusHistoryId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT TeacherSpaceStatusHistoryId, TeacherSpaceId, OldStatus, NewStatus, SpaceBlockingReasonId, ActorPersonId, ActorNameSnapshot, ChangedAt, Reason
             FROM dbo.TeacherSpaceStatusHistory
             WHERE TeacherSpaceStatusHistoryId = @TeacherSpaceStatusHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceStatusHistoryId", SqlDbType.BigInt, teacherSpaceStatusHistoryId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapTeacherSpaceStatusHistory(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.TeacherSpaceStatusHistory and returns the generated TeacherSpaceStatusHistoryId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, TeacherSpaceStatusHistory entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        TeacherSpaceStatusHistory entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        TeacherSpaceStatusHistory entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        TeacherSpaceStatusHistory entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -88,10 +161,8 @@ public class TeacherSpaceStatusHistory
             OUTPUT INSERTED.TeacherSpaceStatusHistoryId
             VALUES (@TeacherSpaceId, @OldStatus, @NewStatus, @SpaceBlockingReasonId, @ActorPersonId, @ActorNameSnapshot, @Reason);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, entity.TeacherSpaceId);
         AddParameter(command, "@OldStatus", SqlDbType.NVarChar, entity.OldStatus, size: 20);
         AddParameter(command, "@NewStatus", SqlDbType.NVarChar, entity.NewStatus, size: 20);
@@ -100,19 +171,45 @@ public class TeacherSpaceStatusHistory
         AddParameter(command, "@ActorNameSnapshot", SqlDbType.NVarChar, entity.ActorNameSnapshot, size: 200);
         AddParameter(command, "@Reason", SqlDbType.NVarChar, entity.Reason, size: 1000);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, TeacherSpaceStatusHistory entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        TeacherSpaceStatusHistory entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        TeacherSpaceStatusHistory entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        TeacherSpaceStatusHistory entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -128,10 +225,8 @@ public class TeacherSpaceStatusHistory
             Reason = @Reason
             WHERE TeacherSpaceStatusHistoryId = @TeacherSpaceStatusHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, entity.TeacherSpaceId);
         AddParameter(command, "@OldStatus", SqlDbType.NVarChar, entity.OldStatus, size: 20);
         AddParameter(command, "@NewStatus", SqlDbType.NVarChar, entity.NewStatus, size: 20);
@@ -142,25 +237,79 @@ public class TeacherSpaceStatusHistory
         AddParameter(command, "@Reason", SqlDbType.NVarChar, entity.Reason, size: 1000);
         AddParameter(command, "@TeacherSpaceStatusHistoryId", SqlDbType.BigInt, entity.TeacherSpaceStatusHistoryId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long teacherSpaceStatusHistoryId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceStatusHistoryId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, teacherSpaceStatusHistoryId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long teacherSpaceStatusHistoryId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, teacherSpaceStatusHistoryId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long teacherSpaceStatusHistoryId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.TeacherSpaceStatusHistory
             WHERE TeacherSpaceStatusHistoryId = @TeacherSpaceStatusHistoryId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceStatusHistoryId", SqlDbType.BigInt, teacherSpaceStatusHistoryId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByTeacherSpaceId query.
+    /// </summary>
+    public static async Task<List<TeacherSpaceStatusHistory>> GetByTeacherSpaceIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT TeacherSpaceStatusHistoryId, TeacherSpaceId, OldStatus, NewStatus, SpaceBlockingReasonId, ActorPersonId, ActorNameSnapshot, ChangedAt, Reason
+            FROM dbo.TeacherSpaceStatusHistory
+            WHERE TeacherSpaceId = @TeacherSpaceId
+            ORDER BY ChangedAt DESC, TeacherSpaceStatusHistoryId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<TeacherSpaceStatusHistory> items = new List<TeacherSpaceStatusHistory>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapTeacherSpaceStatusHistory(reader));
+        }
+
+        return items;
     }
 
     private static TeacherSpaceStatusHistory MapTeacherSpaceStatusHistory(SqlDataReader reader)

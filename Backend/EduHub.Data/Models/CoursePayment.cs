@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -63,57 +63,130 @@ public class CoursePayment
     /// <summary>
     /// Returns all rows from dbo.CoursePayments ordered by primary key.
     /// </summary>
-    public static List<CoursePayment> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<CoursePayment>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<CoursePayment>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<CoursePayment>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes
             FROM dbo.CoursePayments
             ORDER BY CoursePaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<CoursePayment> items = new List<CoursePayment>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapCoursePayment(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static CoursePayment? GetById(DatabaseConnectionFactory connectionFactory, long coursePaymentId)
+    public static async Task<CoursePayment?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long coursePaymentId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, coursePaymentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<CoursePayment?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long coursePaymentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, coursePaymentId, cancellationToken);
+    }
+
+    private static async Task<CoursePayment?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long coursePaymentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes
             FROM dbo.CoursePayments
             WHERE CoursePaymentId = @CoursePaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CoursePaymentId", SqlDbType.BigInt, coursePaymentId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapCoursePayment(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.CoursePayments and returns the generated CoursePaymentId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, CoursePayment entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CoursePayment entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        CoursePayment entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CoursePayment entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -122,10 +195,8 @@ public class CoursePayment
             OUTPUT INSERTED.CoursePaymentId
             VALUES (@CourseEnrollmentId, @CourseEnrollmentIdSnapshot, @CourseIdSnapshot, @CourseTitleSnapshot, @TeacherSpaceIdSnapshot, @TeacherPersonIdSnapshot, @TeacherNameSnapshot, @TeacherPhoneSnapshot, @StudentPersonId, @StudentPersonIdSnapshot, @StudentNameSnapshot, @StudentPhoneSnapshot, @OriginalPriceSnapshot, @AppliedDiscountId, @DiscountTypeSnapshot, @DiscountValueSnapshot, @DiscountAmountSnapshot, @FinalAmountSnapshot, @PaymentMethod, @Status, @ConfirmedAt, @ReviewedByPersonId, @ReviewerNameSnapshot, @ReviewNotes);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, entity.CourseEnrollmentId);
         AddParameter(command, "@CourseEnrollmentIdSnapshot", SqlDbType.BigInt, entity.CourseEnrollmentIdSnapshot);
         AddParameter(command, "@CourseIdSnapshot", SqlDbType.BigInt, entity.CourseIdSnapshot);
@@ -151,19 +222,45 @@ public class CoursePayment
         AddParameter(command, "@ReviewerNameSnapshot", SqlDbType.NVarChar, entity.ReviewerNameSnapshot, size: 200);
         AddParameter(command, "@ReviewNotes", SqlDbType.NVarChar, entity.ReviewNotes, size: 1000);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, CoursePayment entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CoursePayment entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        CoursePayment entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CoursePayment entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -195,10 +292,8 @@ public class CoursePayment
             ReviewNotes = @ReviewNotes
             WHERE CoursePaymentId = @CoursePaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, entity.CourseEnrollmentId);
         AddParameter(command, "@CourseEnrollmentIdSnapshot", SqlDbType.BigInt, entity.CourseEnrollmentIdSnapshot);
         AddParameter(command, "@CourseIdSnapshot", SqlDbType.BigInt, entity.CourseIdSnapshot);
@@ -225,25 +320,79 @@ public class CoursePayment
         AddParameter(command, "@ReviewNotes", SqlDbType.NVarChar, entity.ReviewNotes, size: 1000);
         AddParameter(command, "@CoursePaymentId", SqlDbType.BigInt, entity.CoursePaymentId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long coursePaymentId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long coursePaymentId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, coursePaymentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long coursePaymentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, coursePaymentId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long coursePaymentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.CoursePayments
             WHERE CoursePaymentId = @CoursePaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CoursePaymentId", SqlDbType.BigInt, coursePaymentId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByCourseEnrollmentId query.
+    /// </summary>
+    public static async Task<List<CoursePayment>> GetByCourseEnrollmentIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes
+            FROM dbo.CoursePayments
+            WHERE CourseEnrollmentId = @CourseEnrollmentId
+            ORDER BY CoursePaymentId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, courseEnrollmentId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<CoursePayment> items = new List<CoursePayment>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapCoursePayment(reader));
+        }
+
+        return items;
     }
 
     private static CoursePayment MapCoursePayment(SqlDataReader reader)

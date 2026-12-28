@@ -8,24 +8,22 @@ namespace EduHub.Business;
 /// </summary>
 public class CourseService
 {
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         string title,
         string? description,
         decimal originalPrice,
-        IEnumerable<byte> studyYearIds)
+        IEnumerable<byte> studyYearIds,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(studyYearIds);
 
         string cleanTitle = ValidateTitle(title);
-        if (originalPrice < 0)
-        {
-            throw new ArgumentException("Course original price cannot be negative.", nameof(originalPrice));
-        }
+        InputValidator.RequireNonNegative(originalPrice, nameof(originalPrice));
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status == "Deleted")
         {
             throw new InvalidOperationException("The TeacherSpace does not exist or is deleted.");
@@ -40,14 +38,15 @@ public class CourseService
         foreach (byte studyYearId in targets)
         {
             if (studyYearId < 1 || studyYearId > 12 ||
-                StudyYear.GetById(connectionFactory, studyYearId) is null)
+                await StudyYear.GetByIdAsync(connectionFactory, studyYearId, cancellationToken: cancellationToken) is null)
             {
                 throw new ArgumentException("A target StudyYear does not exist.", nameof(studyYearIds));
             }
         }
 
-        long courseId = Course.Insert(
-            connectionFactory,
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        long courseId = await Course.InsertAsync(
+            transaction,
             new Course
             {
                 TeacherSpaceId = teacherSpaceId,
@@ -56,34 +55,33 @@ public class CourseService
                 OriginalPrice = originalPrice,
                 IsPublished = false,
                 IsDeleted = false
-            });
+            }, cancellationToken: cancellationToken);
 
         foreach (byte studyYearId in targets)
         {
-            CourseStudyYear.Insert(
-                connectionFactory,
-                new CourseStudyYear { CourseId = courseId, StudyYearId = studyYearId });
+            await CourseStudyYear.InsertAsync(
+                transaction,
+                new CourseStudyYear { CourseId = courseId, StudyYearId = studyYearId }, cancellationToken: cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return courseId;
     }
 
-    public bool Update(
+    public async Task<bool> UpdateAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
         string title,
         string? description,
-        decimal originalPrice)
+        decimal originalPrice,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         string cleanTitle = ValidateTitle(title);
-        if (originalPrice < 0)
-        {
-            throw new ArgumentException("Course original price cannot be negative.", nameof(originalPrice));
-        }
+        InputValidator.RequireNonNegative(originalPrice, nameof(originalPrice));
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null)
         {
             return false;
@@ -97,17 +95,18 @@ public class CourseService
         course.Title = cleanTitle;
         course.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         course.OriginalPrice = originalPrice;
-        return Course.Update(connectionFactory, course);
+        return await Course.UpdateAsync(connectionFactory, course, cancellationToken: cancellationToken);
     }
 
-    public bool SetPublished(
+    public async Task<bool> SetPublishedAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
-        bool isPublished)
+        bool isPublished,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null)
         {
             return false;
@@ -119,17 +118,17 @@ public class CourseService
         }
 
         course.IsPublished = isPublished;
-        return Course.Update(connectionFactory, course);
+        return await Course.UpdateAsync(connectionFactory, course, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Marks the course deleted without removing historical records.
     /// </summary>
-    public bool SoftDelete(DatabaseConnectionFactory connectionFactory, long courseId)
+    public async Task<bool> SoftDeleteAsync(DatabaseConnectionFactory connectionFactory, long courseId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null)
         {
             return false;
@@ -143,79 +142,103 @@ public class CourseService
         course.IsPublished = false;
         course.IsDeleted = true;
         course.DeletedAt = DateTime.UtcNow;
-        return Course.Update(connectionFactory, course);
+        return await Course.UpdateAsync(connectionFactory, course, cancellationToken: cancellationToken);
     }
 
-    public List<byte> GetStudyYearIds(DatabaseConnectionFactory connectionFactory, long courseId)
+    public async Task<List<byte>> GetStudyYearIdsAsync(DatabaseConnectionFactory connectionFactory, long courseId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return CourseStudyYear.GetAll(connectionFactory)
-            .Where(item => item.CourseId == courseId)
+        return (await CourseStudyYear.GetByCourseIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken))
             .Select(item => item.StudyYearId)
             .OrderBy(id => id)
             .ToList();
     }
 
-    public bool AddStudyYear(
+    public async Task<bool> AddStudyYearAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
-        byte studyYearId)
+        byte studyYearId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted)
         {
             throw new InvalidOperationException("The course does not exist or is deleted.");
         }
 
         if (studyYearId < 1 || studyYearId > 12 ||
-            StudyYear.GetById(connectionFactory, studyYearId) is null)
+            await StudyYear.GetByIdAsync(connectionFactory, studyYearId, cancellationToken: cancellationToken) is null)
         {
             throw new ArgumentException("The StudyYear does not exist.", nameof(studyYearId));
         }
 
-        if (CourseStudyYear.GetById(connectionFactory, courseId, studyYearId) is not null)
+        if (await CourseStudyYear.GetByIdAsync(connectionFactory, courseId, studyYearId, cancellationToken: cancellationToken) is not null)
         {
             throw new InvalidOperationException("The course already targets this StudyYear.");
         }
 
-        return CourseStudyYear.Insert(
-            connectionFactory,
-            new CourseStudyYear { CourseId = courseId, StudyYearId = studyYearId });
+        try
+        {
+            return await CourseStudyYear.InsertAsync(
+                connectionFactory,
+                new CourseStudyYear { CourseId = courseId, StudyYearId = studyYearId }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("The course already targets this StudyYear.", exception);
+        }
     }
 
-    public bool RemoveStudyYear(
+    public async Task<bool> RemoveStudyYearAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
-        byte studyYearId)
+        byte studyYearId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (GetStudyYearIds(connectionFactory, courseId).Count <= 1)
+        if ((await GetStudyYearIdsAsync(connectionFactory, courseId, cancellationToken: cancellationToken)).Count <= 1)
         {
             throw new InvalidOperationException("A course must keep at least one target StudyYear.");
         }
 
-        return CourseStudyYear.Delete(connectionFactory, courseId, studyYearId);
+        return await CourseStudyYear.DeleteAsync(connectionFactory, courseId, studyYearId, cancellationToken: cancellationToken);
     }
 
-    public List<Course> GetBySpace(DatabaseConnectionFactory connectionFactory, long teacherSpaceId)
+    public async Task<List<Course>> GetBySpaceAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Course.GetAll(connectionFactory)
-            .Where(course => course.TeacherSpaceId == teacherSpaceId)
-            .ToList();
+        return await Course.GetByTeacherSpaceIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns one page of non-deleted courses in a TeacherSpace.
+    /// </summary>
+    public async Task<PagedResult<Course>> GetPageBySpaceAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        bool publishedOnly,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        (int offset, int validatedPageSize) = InputValidator.ValidatePage(pageNumber, pageSize);
+        (List<Course> items, int totalCount) = await Course.GetPageByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            publishedOnly,
+            offset,
+            validatedPageSize,
+            cancellationToken);
+
+        return new PagedResult<Course>(items, pageNumber, validatedPageSize, totalCount);
     }
 
     private static string ValidateTitle(string? title)
     {
-        string clean = title?.Trim() ?? string.Empty;
-        if (clean.Length == 0 || clean.Length > 200)
-        {
-            throw new ArgumentException("Course title is required and must be 200 characters or fewer.", nameof(title));
-        }
-
-        return clean;
+        return InputValidator.RequireText(title, nameof(title), 200);
     }
 }

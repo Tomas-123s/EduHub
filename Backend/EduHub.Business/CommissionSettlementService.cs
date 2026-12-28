@@ -16,14 +16,15 @@ public class CommissionSettlementService
         _authorizationService = authorizationService;
     }
 
-    public long CreateSettlement(
+    public async Task<long> CreateSettlementAsync(
         DatabaseConnectionFactory connectionFactory,
-        long monthlyCommissionStatementId)
+        long monthlyCommissionStatementId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         MonthlyCommissionStatement? statement =
-            MonthlyCommissionStatement.GetById(connectionFactory, monthlyCommissionStatementId);
+            await MonthlyCommissionStatement.GetByIdAsync(connectionFactory, monthlyCommissionStatementId, cancellationToken: cancellationToken);
         if (statement is null)
         {
             throw new InvalidOperationException("The commission statement does not exist.");
@@ -34,84 +35,100 @@ public class CommissionSettlementService
             throw new InvalidOperationException("This statement cannot create a settlement.");
         }
 
-        bool exists = MonthlyCommissionSettlement.GetAll(connectionFactory)
-            .Any(item => item.MonthlyCommissionStatementId == monthlyCommissionStatementId);
-        if (exists)
+        MonthlyCommissionSettlement? existing = await MonthlyCommissionSettlement.GetByStatementIdAsync(
+            connectionFactory,
+            monthlyCommissionStatementId,
+            cancellationToken: cancellationToken);
+        if (existing is not null)
         {
             throw new InvalidOperationException("This statement already has a settlement record.");
         }
 
-        return MonthlyCommissionSettlement.Insert(
-            connectionFactory,
-            new MonthlyCommissionSettlement
-            {
-                MonthlyCommissionStatementId = monthlyCommissionStatementId,
-                AmountSnapshot = statement.TotalAmountDue,
-                Status = "Pending"
-            });
+        try
+        {
+            return await MonthlyCommissionSettlement.InsertAsync(
+                connectionFactory,
+                new MonthlyCommissionSettlement
+                {
+                    MonthlyCommissionStatementId = monthlyCommissionStatementId,
+                    AmountSnapshot = statement.TotalAmountDue,
+                    Status = "Pending"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("This statement already has a settlement record.", exception);
+        }
     }
 
-    public long SubmitReceipt(
+    public async Task<long> SubmitReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long settlementId,
         byte[] imageData,
         string imageContentType,
-        string originalFileName)
+        string originalFileName,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (imageData is null || imageData.Length == 0)
-        {
-            throw new ArgumentException("Receipt image is required.", nameof(imageData));
-        }
+        ProcessedReceiptImage processedImage = ReceiptImageProcessor.Process(imageData, imageContentType, originalFileName);
 
         MonthlyCommissionSettlement? settlement =
-            MonthlyCommissionSettlement.GetById(connectionFactory, settlementId);
+            await MonthlyCommissionSettlement.GetByIdAsync(connectionFactory, settlementId, cancellationToken: cancellationToken);
         if (settlement is null || settlement.Status != "Pending")
         {
             throw new InvalidOperationException("Proofs can only be submitted for a Pending settlement.");
         }
 
-        bool pendingExists = MonthlyCommissionSettlementReceipt.GetAll(connectionFactory)
-            .Any(receipt => receipt.MonthlyCommissionSettlementId == settlementId && receipt.Status == "Pending");
-        if (pendingExists)
+        MonthlyCommissionSettlementReceipt? pendingReceipt =
+            await MonthlyCommissionSettlementReceipt.GetPendingBySettlementIdAsync(
+                connectionFactory,
+                settlementId,
+                cancellationToken: cancellationToken);
+        if (pendingReceipt is not null)
         {
             throw new InvalidOperationException("A receipt is already waiting for review.");
         }
 
-        ValidateReceiptMetadata(imageContentType, originalFileName);
-
-        return MonthlyCommissionSettlementReceipt.Insert(
-            connectionFactory,
-            new MonthlyCommissionSettlementReceipt
-            {
-                MonthlyCommissionSettlementId = settlementId,
-                ImageData = imageData,
-                ImageContentType = imageContentType.Trim(),
-                OriginalFileName = originalFileName.Trim(),
-                Status = "Pending"
-            });
+        try
+        {
+            return await MonthlyCommissionSettlementReceipt.InsertAsync(
+                connectionFactory,
+                new MonthlyCommissionSettlementReceipt
+                {
+                    MonthlyCommissionSettlementId = settlementId,
+                    ImageData = processedImage.ImageData,
+                    ImageContentType = processedImage.ImageContentType,
+                    OriginalFileName = processedImage.OriginalFileName,
+                    Status = "Pending"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("A receipt is already waiting for review.", exception);
+        }
     }
 
     /// <summary>
     /// Reviews a settlement proof. Acceptance confirms the settlement and its statement.
     /// </summary>
-    public bool ReviewReceipt(
+    public async Task<bool> ReviewReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long receiptId,
         long reviewerPersonId,
         bool accept,
-        string? reviewNotes = null)
+        string? reviewNotes = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, reviewerPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can review commission receipts.");
         }
 
         MonthlyCommissionSettlementReceipt? receipt =
-            MonthlyCommissionSettlementReceipt.GetById(connectionFactory, receiptId);
+            await MonthlyCommissionSettlementReceipt.GetByIdAsync(connectionFactory, receiptId, cancellationToken: cancellationToken);
         if (receipt is null)
         {
             return false;
@@ -122,72 +139,70 @@ public class CommissionSettlementService
             throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
         }
 
-        Person? reviewer = Person.GetById(connectionFactory, reviewerPersonId);
+        Person? reviewer = await Person.GetByIdAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken);
         if (reviewer is null)
         {
             throw new InvalidOperationException("The reviewer does not exist.");
         }
 
-        if (reviewNotes is not null && reviewNotes.Length > 1000)
+        string? cleanNotes = InputValidator.OptionalText(reviewNotes, nameof(reviewNotes), 1000);
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        MonthlyCommissionSettlementReceipt? currentReceipt =
+            await MonthlyCommissionSettlementReceipt.GetByIdAsync(transaction, receiptId, cancellationToken: cancellationToken);
+        if (currentReceipt is null)
         {
-            throw new ArgumentException("Review notes must be 1000 characters or fewer.", nameof(reviewNotes));
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        if (currentReceipt.Status != "Pending")
+        {
+            throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
         }
 
         DateTime reviewedAt = DateTime.UtcNow;
-        string? cleanNotes = string.IsNullOrWhiteSpace(reviewNotes) ? null : reviewNotes.Trim();
-
-        receipt.Status = accept ? "Accepted" : "Rejected";
-        receipt.ReviewedByPersonId = reviewerPersonId;
-        receipt.ReviewerNameSnapshot = reviewer.FullName;
-        receipt.ReviewedAt = reviewedAt;
-        receipt.ReviewNotes = cleanNotes;
-        receipt.ImageDeleteAfter = reviewedAt.AddDays(7);
-        MonthlyCommissionSettlementReceipt.Update(connectionFactory, receipt);
+        currentReceipt.Status = accept ? "Accepted" : "Rejected";
+        currentReceipt.ReviewedByPersonId = reviewerPersonId;
+        currentReceipt.ReviewerNameSnapshot = reviewer.FullName;
+        currentReceipt.ReviewedAt = reviewedAt;
+        currentReceipt.ReviewNotes = cleanNotes;
+        currentReceipt.ImageDeleteAfter = reviewedAt.AddDays(7);
+        await MonthlyCommissionSettlementReceipt.UpdateAsync(transaction, currentReceipt, cancellationToken: cancellationToken);
 
         if (accept)
         {
             MonthlyCommissionSettlement? settlement =
-                MonthlyCommissionSettlement.GetById(connectionFactory, receipt.MonthlyCommissionSettlementId);
+                await MonthlyCommissionSettlement.GetByIdAsync(transaction, currentReceipt.MonthlyCommissionSettlementId, cancellationToken: cancellationToken);
             if (settlement is not null && settlement.Status == "Pending")
             {
                 settlement.Status = "Confirmed";
                 settlement.ConfirmedAt = reviewedAt;
-                MonthlyCommissionSettlement.Update(connectionFactory, settlement);
+                await MonthlyCommissionSettlement.UpdateAsync(transaction, settlement, cancellationToken: cancellationToken);
 
                 MonthlyCommissionStatement? statement =
-                    MonthlyCommissionStatement.GetById(connectionFactory, settlement.MonthlyCommissionStatementId);
+                    await MonthlyCommissionStatement.GetByIdAsync(transaction, settlement.MonthlyCommissionStatementId, cancellationToken: cancellationToken);
                 if (statement is not null && statement.Status != "Waived")
                 {
                     statement.Status = "Confirmed";
-                    MonthlyCommissionStatement.Update(connectionFactory, statement);
+                    await MonthlyCommissionStatement.UpdateAsync(transaction, statement, cancellationToken: cancellationToken);
                 }
             }
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
-    public List<MonthlyCommissionSettlementReceipt> GetReceipts(
+    public async Task<List<MonthlyCommissionSettlementReceipt>> GetReceiptsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long settlementId)
+        long settlementId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return MonthlyCommissionSettlementReceipt.GetAll(connectionFactory)
-            .Where(receipt => receipt.MonthlyCommissionSettlementId == settlementId)
-            .OrderByDescending(receipt => receipt.SubmittedAt)
-            .ToList();
-    }
-
-    private static void ValidateReceiptMetadata(string imageContentType, string originalFileName)
-    {
-        if (string.IsNullOrWhiteSpace(imageContentType) || imageContentType.Trim().Length > 100)
-        {
-            throw new ArgumentException("Image content type is required and must be 100 characters or fewer.", nameof(imageContentType));
-        }
-
-        if (string.IsNullOrWhiteSpace(originalFileName) || originalFileName.Trim().Length > 255)
-        {
-            throw new ArgumentException("Original file name is required and must be 255 characters or fewer.", nameof(originalFileName));
-        }
+        return await MonthlyCommissionSettlementReceipt.GetBySettlementIdAsync(
+            connectionFactory,
+            settlementId,
+            cancellationToken: cancellationToken);
     }
 }

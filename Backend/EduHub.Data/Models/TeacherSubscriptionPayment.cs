@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -35,57 +35,130 @@ public class TeacherSubscriptionPayment
     /// <summary>
     /// Returns all rows from dbo.TeacherSubscriptionPayments ordered by primary key.
     /// </summary>
-    public static List<TeacherSubscriptionPayment> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<TeacherSubscriptionPayment>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<TeacherSubscriptionPayment>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<TeacherSubscriptionPayment>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             ORDER BY TeacherSubscriptionPaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<TeacherSubscriptionPayment> items = new List<TeacherSubscriptionPayment>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapTeacherSubscriptionPayment(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static TeacherSubscriptionPayment? GetById(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionPaymentId)
+    public static async Task<TeacherSubscriptionPayment?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, teacherSubscriptionPaymentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<TeacherSubscriptionPayment?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, teacherSubscriptionPaymentId, cancellationToken);
+    }
+
+    private static async Task<TeacherSubscriptionPayment?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionPaymentId = @TeacherSubscriptionPaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSubscriptionPaymentId", SqlDbType.BigInt, teacherSubscriptionPaymentId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapTeacherSubscriptionPayment(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.TeacherSubscriptionPayments and returns the generated TeacherSubscriptionPaymentId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, TeacherSubscriptionPayment entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        TeacherSubscriptionPayment entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        TeacherSubscriptionPayment entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        TeacherSubscriptionPayment entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -94,10 +167,8 @@ public class TeacherSubscriptionPayment
             OUTPUT INSERTED.TeacherSubscriptionPaymentId
             VALUES (@TeacherSubscriptionId, @SubscriptionIdSnapshot, @TeacherSpaceIdSnapshot, @TeacherPersonIdSnapshot, @TeacherNameSnapshot, @TeacherPhoneSnapshot, @PlanNameSnapshot, @AmountSnapshot, @Status, @ConfirmedAt);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSubscriptionId", SqlDbType.BigInt, entity.TeacherSubscriptionId);
         AddParameter(command, "@SubscriptionIdSnapshot", SqlDbType.BigInt, entity.SubscriptionIdSnapshot);
         AddParameter(command, "@TeacherSpaceIdSnapshot", SqlDbType.BigInt, entity.TeacherSpaceIdSnapshot);
@@ -109,19 +180,45 @@ public class TeacherSubscriptionPayment
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@ConfirmedAt", SqlDbType.DateTime2, entity.ConfirmedAt);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, TeacherSubscriptionPayment entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        TeacherSubscriptionPayment entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        TeacherSubscriptionPayment entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        TeacherSubscriptionPayment entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -139,10 +236,8 @@ public class TeacherSubscriptionPayment
             ConfirmedAt = @ConfirmedAt
             WHERE TeacherSubscriptionPaymentId = @TeacherSubscriptionPaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSubscriptionId", SqlDbType.BigInt, entity.TeacherSubscriptionId);
         AddParameter(command, "@SubscriptionIdSnapshot", SqlDbType.BigInt, entity.SubscriptionIdSnapshot);
         AddParameter(command, "@TeacherSpaceIdSnapshot", SqlDbType.BigInt, entity.TeacherSpaceIdSnapshot);
@@ -155,25 +250,164 @@ public class TeacherSubscriptionPayment
         AddParameter(command, "@ConfirmedAt", SqlDbType.DateTime2, entity.ConfirmedAt);
         AddParameter(command, "@TeacherSubscriptionPaymentId", SqlDbType.BigInt, entity.TeacherSubscriptionPaymentId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionPaymentId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, teacherSubscriptionPaymentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, teacherSubscriptionPaymentId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionPaymentId = @TeacherSubscriptionPaymentId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSubscriptionPaymentId", SqlDbType.BigInt, teacherSubscriptionPaymentId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByTeacherSubscriptionId query.
+    /// </summary>
+    public static async Task<List<TeacherSubscriptionPayment>> GetByTeacherSubscriptionIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSubscriptionId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            FROM dbo.TeacherSubscriptionPayments
+            WHERE TeacherSubscriptionId = @TeacherSubscriptionId
+            ORDER BY TeacherSubscriptionPaymentId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSubscriptionId", SqlDbType.BigInt, teacherSubscriptionId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<TeacherSubscriptionPayment> items = new List<TeacherSubscriptionPayment>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapTeacherSubscriptionPayment(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByTeacherSubscriptionId query.
+    /// </summary>
+    public static async Task<List<TeacherSubscriptionPayment>> GetByTeacherSubscriptionIdAsync(
+        DatabaseTransaction transaction,
+        long teacherSubscriptionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            FROM dbo.TeacherSubscriptionPayments
+            WHERE TeacherSubscriptionId = @TeacherSubscriptionId
+            ORDER BY TeacherSubscriptionPaymentId;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@TeacherSubscriptionId", SqlDbType.BigInt, teacherSubscriptionId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<TeacherSubscriptionPayment> items = new List<TeacherSubscriptionPayment>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapTeacherSubscriptionPayment(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetNonCancelledByTeacherSubscriptionId query.
+    /// </summary>
+    public static async Task<TeacherSubscriptionPayment?> GetNonCancelledByTeacherSubscriptionIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSubscriptionId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            FROM dbo.TeacherSubscriptionPayments
+            WHERE TeacherSubscriptionId = @TeacherSubscriptionId AND Status <> N'Cancelled'
+            ORDER BY TeacherSubscriptionPaymentId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSubscriptionId", SqlDbType.BigInt, teacherSubscriptionId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapTeacherSubscriptionPayment(reader);
+    }
+
+    /// <summary>
+    /// Runs the GetNonCancelledByTeacherSubscriptionId query.
+    /// </summary>
+    public static async Task<TeacherSubscriptionPayment?> GetNonCancelledByTeacherSubscriptionIdAsync(
+        DatabaseTransaction transaction,
+        long teacherSubscriptionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            FROM dbo.TeacherSubscriptionPayments
+            WHERE TeacherSubscriptionId = @TeacherSubscriptionId AND Status <> N'Cancelled'
+            ORDER BY TeacherSubscriptionPaymentId DESC;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@TeacherSubscriptionId", SqlDbType.BigInt, teacherSubscriptionId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapTeacherSubscriptionPayment(reader);
     }
 
     private static TeacherSubscriptionPayment MapTeacherSubscriptionPayment(SqlDataReader reader)

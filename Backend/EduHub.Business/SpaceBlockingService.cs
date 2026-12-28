@@ -16,11 +16,12 @@ public class SpaceBlockingService
         "UnpaidPreservation",
         "AdministrativeSuspension"
     };
+    private static readonly string[] ResolveStatuses = { "Resolved", "Waived" };
 
     /// <summary>
     /// Adds an active blocking reason and suspends the TeacherSpace when needed.
     /// </summary>
-    public long AddBlockingReason(
+    public async Task<long> AddBlockingReasonAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         string reasonType,
@@ -28,94 +29,116 @@ public class SpaceBlockingService
         long? teacherSubscriptionId = null,
         long? spacePreservationRecordId = null,
         long? createdByPersonId = null,
-        string? details = null)
+        string? details = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!AllowedReasonTypes.Contains(reasonType))
-        {
-            throw new ArgumentException("Unknown blocking reason type.", nameof(reasonType));
-        }
-
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
-        if (space is null)
-        {
-            throw new InvalidOperationException("The TeacherSpace does not exist.");
-        }
-
-        if (space.Status == "Deleted")
-        {
-            throw new InvalidOperationException("A deleted TeacherSpace cannot receive a blocking reason.");
-        }
+        string cleanReasonType = InputValidator.RequireChoice(reasonType, AllowedReasonTypes, nameof(reasonType));
+        string? cleanDetails = InputValidator.OptionalText(details, nameof(details), 1000);
 
         ValidateReference(
-            reasonType,
+            cleanReasonType,
             monthlyCommissionStatementId,
             teacherSubscriptionId,
             spacePreservationRecordId);
 
-        if (createdByPersonId is not null && Person.GetById(connectionFactory, createdByPersonId.Value) is null)
+        try
         {
-            throw new InvalidOperationException("The blocking reason actor does not exist.");
-        }
+            await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
 
-        if (details is not null && details.Length > 1000)
-        {
-            throw new ArgumentException("Details must be 1000 characters or fewer.", nameof(details));
-        }
-
-        bool duplicate = SpaceBlockingReason.GetAll(connectionFactory).Any(reason =>
-            reason.TeacherSpaceId == teacherSpaceId &&
-            reason.Status == "Active" &&
-            reason.ReasonType == reasonType &&
-            reason.MonthlyCommissionStatementId == monthlyCommissionStatementId &&
-            reason.TeacherSubscriptionId == teacherSubscriptionId &&
-            reason.SpacePreservationRecordId == spacePreservationRecordId);
-
-        if (duplicate)
-        {
-            throw new InvalidOperationException("An active blocking reason already exists for this obligation.");
-        }
-
-        long reasonId = SpaceBlockingReason.Insert(
-            connectionFactory,
-            new SpaceBlockingReason
+            TeacherSpace? space = await TeacherSpace.GetByIdAsync(transaction, teacherSpaceId, cancellationToken: cancellationToken);
+            if (space is null)
             {
-                TeacherSpaceId = teacherSpaceId,
-                ReasonType = reasonType,
-                Status = "Active",
-                MonthlyCommissionStatementId = monthlyCommissionStatementId,
-                TeacherSubscriptionId = teacherSubscriptionId,
-                SpacePreservationRecordId = spacePreservationRecordId,
-                Details = string.IsNullOrWhiteSpace(details) ? null : details.Trim(),
-                CreatedByPersonId = createdByPersonId
-            });
+                throw new InvalidOperationException("The TeacherSpace does not exist.");
+            }
 
-        SuspendSpace(connectionFactory, space, reasonId, createdByPersonId, details ?? reasonType);
-        return reasonId;
+            if (space.Status == "Deleted")
+            {
+                throw new InvalidOperationException("A deleted TeacherSpace cannot receive a blocking reason.");
+            }
+
+            Person? actor = createdByPersonId is null
+                ? null
+                : await Person.GetByIdAsync(transaction, createdByPersonId.Value, cancellationToken: cancellationToken);
+            if (createdByPersonId is not null && actor is null)
+            {
+                throw new InvalidOperationException("The blocking reason actor does not exist.");
+            }
+
+            List<SpaceBlockingReason> activeReasons = await SpaceBlockingReason.GetActiveByTeacherSpaceIdAsync(
+                transaction,
+                teacherSpaceId,
+                cancellationToken: cancellationToken);
+            bool duplicate = activeReasons.Any(reason =>
+                reason.ReasonType == cleanReasonType &&
+                reason.MonthlyCommissionStatementId == monthlyCommissionStatementId &&
+                reason.TeacherSubscriptionId == teacherSubscriptionId &&
+                reason.SpacePreservationRecordId == spacePreservationRecordId);
+            if (duplicate)
+            {
+                throw new InvalidOperationException("An active blocking reason already exists for this obligation.");
+            }
+
+            long reasonId = await SpaceBlockingReason.InsertAsync(
+                transaction,
+                new SpaceBlockingReason
+                {
+                    TeacherSpaceId = teacherSpaceId,
+                    ReasonType = cleanReasonType,
+                    Status = "Active",
+                    MonthlyCommissionStatementId = monthlyCommissionStatementId,
+                    TeacherSubscriptionId = teacherSubscriptionId,
+                    SpacePreservationRecordId = spacePreservationRecordId,
+                    Details = cleanDetails,
+                    CreatedByPersonId = createdByPersonId
+                }, cancellationToken: cancellationToken);
+
+            await SuspendSpaceAsync(
+                transaction,
+                space,
+                reasonId,
+                actor,
+                cleanDetails ?? cleanReasonType,
+                cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+            return reasonId;
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "An active blocking reason already exists for this obligation.",
+                exception);
+        }
     }
 
     /// <summary>
     /// Resolves or waives one blocking reason. Reactivates a Suspended space only when
     /// no active blocking reasons remain.
     /// </summary>
-    public bool ResolveBlockingReason(
+    public async Task<bool> ResolveBlockingReasonAsync(
         DatabaseConnectionFactory connectionFactory,
         long spaceBlockingReasonId,
         long resolvedByPersonId,
         string newStatus,
-        string? resolutionNote = null)
+        string? resolutionNote = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (newStatus != "Resolved" && newStatus != "Waived")
-        {
-            throw new ArgumentException("Blocking reason status must be Resolved or Waived.", nameof(newStatus));
-        }
+        string cleanStatus = InputValidator.RequireChoice(newStatus, ResolveStatuses, nameof(newStatus));
+        string? cleanNote = InputValidator.OptionalText(resolutionNote, nameof(resolutionNote), 1000);
 
-        SpaceBlockingReason? reason = SpaceBlockingReason.GetById(connectionFactory, spaceBlockingReasonId);
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+
+        SpaceBlockingReason? reason = await SpaceBlockingReason.GetByIdAsync(
+            transaction,
+            spaceBlockingReasonId,
+            cancellationToken: cancellationToken);
         if (reason is null)
         {
+            await transaction.RollbackAsync(cancellationToken);
             return false;
         }
 
@@ -124,33 +147,36 @@ public class SpaceBlockingService
             throw new InvalidOperationException("Only an Active blocking reason can be resolved.");
         }
 
-        Person? actor = Person.GetById(connectionFactory, resolvedByPersonId);
+        Person? actor = await Person.GetByIdAsync(transaction, resolvedByPersonId, cancellationToken: cancellationToken);
         if (actor is null)
         {
             throw new InvalidOperationException("The resolving person does not exist.");
         }
 
-        reason.Status = newStatus;
+        reason.Status = cleanStatus;
         reason.ResolvedAt = DateTime.UtcNow;
         reason.ResolvedByPersonId = resolvedByPersonId;
-        SpaceBlockingReason.Update(connectionFactory, reason);
+        await SpaceBlockingReason.UpdateAsync(transaction, reason, cancellationToken: cancellationToken);
 
-        bool hasActiveReasons = SpaceBlockingReason.GetAll(connectionFactory).Any(item =>
-            item.TeacherSpaceId == reason.TeacherSpaceId && item.Status == "Active");
-        if (hasActiveReasons)
+        List<SpaceBlockingReason> activeReasons = await SpaceBlockingReason.GetActiveByTeacherSpaceIdAsync(
+            transaction,
+            reason.TeacherSpaceId,
+            cancellationToken: cancellationToken);
+        if (activeReasons.Count > 0)
         {
+            await transaction.CommitAsync(cancellationToken);
             return true;
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, reason.TeacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(transaction, reason.TeacherSpaceId, cancellationToken: cancellationToken);
         if (space is not null && space.Status == "Suspended")
         {
             string oldStatus = space.Status;
             space.Status = "Active";
-            TeacherSpace.Update(connectionFactory, space);
+            await TeacherSpace.UpdateAsync(transaction, space, cancellationToken: cancellationToken);
 
-            TeacherSpaceStatusHistory.Insert(
-                connectionFactory,
+            await TeacherSpaceStatusHistory.InsertAsync(
+                transaction,
                 new TeacherSpaceStatusHistory
                 {
                     TeacherSpaceId = space.TeacherSpaceId,
@@ -159,42 +185,45 @@ public class SpaceBlockingService
                     SpaceBlockingReasonId = reason.SpaceBlockingReasonId,
                     ActorPersonId = actor.PersonId,
                     ActorNameSnapshot = actor.FullName,
-                    Reason = string.IsNullOrWhiteSpace(resolutionNote)
-                        ? "All blocking reasons resolved."
-                        : resolutionNote.Trim()
-                });
+                    Reason = cleanNote ?? "All blocking reasons resolved."
+                }, cancellationToken: cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
-    public List<SpaceBlockingReason> GetActiveReasons(
+    public async Task<List<SpaceBlockingReason>> GetActiveReasonsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return SpaceBlockingReason.GetAll(connectionFactory)
-            .Where(reason => reason.TeacherSpaceId == teacherSpaceId && reason.Status == "Active")
-            .ToList();
+        return await SpaceBlockingReason.GetActiveByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
     }
 
-    public List<TeacherSpaceStatusHistory> GetStatusHistory(
+    public async Task<List<TeacherSpaceStatusHistory>> GetStatusHistoryAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSpaceStatusHistory.GetAll(connectionFactory)
-            .Where(history => history.TeacherSpaceId == teacherSpaceId)
-            .OrderByDescending(history => history.ChangedAt)
-            .ToList();
+        return await TeacherSpaceStatusHistory.GetByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
     }
 
-    private static void SuspendSpace(
-        DatabaseConnectionFactory connectionFactory,
+    private static async Task SuspendSpaceAsync(
+        DatabaseTransaction transaction,
         TeacherSpace space,
         long blockingReasonId,
-        long? actorPersonId,
-        string reasonText)
+        Person? actor,
+        string reasonText,
+        CancellationToken cancellationToken = default)
     {
         if (space.Status == "Suspended")
         {
@@ -203,14 +232,10 @@ public class SpaceBlockingService
 
         string oldStatus = space.Status;
         space.Status = "Suspended";
-        TeacherSpace.Update(connectionFactory, space);
+        await TeacherSpace.UpdateAsync(transaction, space, cancellationToken: cancellationToken);
 
-        Person? actor = actorPersonId is null
-            ? null
-            : Person.GetById(connectionFactory, actorPersonId.Value);
-
-        TeacherSpaceStatusHistory.Insert(
-            connectionFactory,
+        await TeacherSpaceStatusHistory.InsertAsync(
+            transaction,
             new TeacherSpaceStatusHistory
             {
                 TeacherSpaceId = space.TeacherSpaceId,
@@ -220,7 +245,7 @@ public class SpaceBlockingService
                 ActorPersonId = actor?.PersonId,
                 ActorNameSnapshot = actor?.FullName,
                 Reason = reasonText
-            });
+            }, cancellationToken: cancellationToken);
     }
 
     private static void ValidateReference(

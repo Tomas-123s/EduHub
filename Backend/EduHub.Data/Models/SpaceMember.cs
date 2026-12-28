@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -25,57 +25,153 @@ public class SpaceMember
     /// <summary>
     /// Returns all rows from dbo.SpaceMembers ordered by primary key.
     /// </summary>
-    public static List<SpaceMember> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<SpaceMember>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<SpaceMember>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<SpaceMember>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
             FROM dbo.SpaceMembers
             ORDER BY SpaceMemberId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<SpaceMember> items = new List<SpaceMember>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapSpaceMember(reader));
         }
 
         return items;
+    
+    }
+
+    /// <summary>
+    /// Counts Active members in a TeacherSpace that have a StudentProfile.
+    /// </summary>
+    public static async Task<int> CountActiveStudentsByTeacherSpaceIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT COUNT(*)
+            FROM dbo.SpaceMembers sm
+            INNER JOIN dbo.StudentProfiles sp ON sp.PersonId = sm.PersonId
+            WHERE sm.TeacherSpaceId = @TeacherSpaceId AND sm.Status = N'Active';";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static SpaceMember? GetById(DatabaseConnectionFactory connectionFactory, long spaceMemberId)
+    public static async Task<SpaceMember?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long spaceMemberId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, spaceMemberId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<SpaceMember?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long spaceMemberId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, spaceMemberId, cancellationToken);
+    }
+
+    private static async Task<SpaceMember?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long spaceMemberId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
             FROM dbo.SpaceMembers
             WHERE SpaceMemberId = @SpaceMemberId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@SpaceMemberId", SqlDbType.BigInt, spaceMemberId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapSpaceMember(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.SpaceMembers and returns the generated SpaceMemberId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, SpaceMember entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        SpaceMember entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        SpaceMember entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        SpaceMember entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -84,29 +180,53 @@ public class SpaceMember
             OUTPUT INSERTED.SpaceMemberId
             VALUES (@TeacherSpaceId, @PersonId, @RoleId, @Status, @EndedAt);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, entity.TeacherSpaceId);
         AddParameter(command, "@PersonId", SqlDbType.BigInt, entity.PersonId);
         AddParameter(command, "@RoleId", SqlDbType.BigInt, entity.RoleId);
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@EndedAt", SqlDbType.DateTime2, entity.EndedAt);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, SpaceMember entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        SpaceMember entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        SpaceMember entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        SpaceMember entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -120,10 +240,8 @@ public class SpaceMember
             EndedAt = @EndedAt
             WHERE SpaceMemberId = @SpaceMemberId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, entity.TeacherSpaceId);
         AddParameter(command, "@PersonId", SqlDbType.BigInt, entity.PersonId);
         AddParameter(command, "@RoleId", SqlDbType.BigInt, entity.RoleId);
@@ -132,25 +250,230 @@ public class SpaceMember
         AddParameter(command, "@EndedAt", SqlDbType.DateTime2, entity.EndedAt);
         AddParameter(command, "@SpaceMemberId", SqlDbType.BigInt, entity.SpaceMemberId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long spaceMemberId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long spaceMemberId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, spaceMemberId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long spaceMemberId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, spaceMemberId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long spaceMemberId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.SpaceMembers
             WHERE SpaceMemberId = @SpaceMemberId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@SpaceMemberId", SqlDbType.BigInt, spaceMemberId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByTeacherSpaceId query.
+    /// </summary>
+    public static async Task<List<SpaceMember>> GetByTeacherSpaceIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            FROM dbo.SpaceMembers
+            WHERE TeacherSpaceId = @TeacherSpaceId
+            ORDER BY SpaceMemberId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<SpaceMember> items = new List<SpaceMember>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapSpaceMember(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetActiveByTeacherSpaceId query.
+    /// </summary>
+    public static async Task<List<SpaceMember>> GetActiveByTeacherSpaceIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            FROM dbo.SpaceMembers
+            WHERE TeacherSpaceId = @TeacherSpaceId AND Status = N'Active'
+            ORDER BY SpaceMemberId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<SpaceMember> items = new List<SpaceMember>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapSpaceMember(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByTeacherSpaceAndPersonId query.
+    /// </summary>
+    public static async Task<List<SpaceMember>> GetByTeacherSpaceAndPersonIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            FROM dbo.SpaceMembers
+            WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId
+            ORDER BY SpaceMemberId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<SpaceMember> items = new List<SpaceMember>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapSpaceMember(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByTeacherSpaceAndPersonId query.
+    /// </summary>
+    public static async Task<List<SpaceMember>> GetByTeacherSpaceAndPersonIdAsync(
+        DatabaseTransaction transaction,
+        long teacherSpaceId,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            FROM dbo.SpaceMembers
+            WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId
+            ORDER BY SpaceMemberId;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<SpaceMember> items = new List<SpaceMember>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapSpaceMember(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetActiveByTeacherSpaceAndPersonId query.
+    /// </summary>
+    public static async Task<SpaceMember?> GetActiveByTeacherSpaceAndPersonIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            FROM dbo.SpaceMembers
+            WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId AND Status = N'Active'
+            ORDER BY SpaceMemberId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapSpaceMember(reader);
+    }
+
+    /// <summary>
+    /// Runs the GetActiveByTeacherSpaceAndPersonId query.
+    /// </summary>
+    public static async Task<SpaceMember?> GetActiveByTeacherSpaceAndPersonIdAsync(
+        DatabaseTransaction transaction,
+        long teacherSpaceId,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            FROM dbo.SpaceMembers
+            WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId AND Status = N'Active'
+            ORDER BY SpaceMemberId DESC;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapSpaceMember(reader);
     }
 
     private static SpaceMember MapSpaceMember(SqlDataReader reader)

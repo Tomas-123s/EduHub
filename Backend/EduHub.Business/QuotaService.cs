@@ -23,23 +23,27 @@ public class QuotaService
     /// <summary>
     /// Returns the effective limit for a limit type, or null when unlimited.
     /// </summary>
-    public decimal? GetEffectiveLimit(
+    public async Task<decimal?> GetEffectiveLimitAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
-        string limitType)
+        string limitType,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        ValidateLimitType(limitType);
+        string cleanLimitType = ValidateLimitType(limitType);
 
-        TeacherSubscription? subscription = GetRequiredActiveSubscription(connectionFactory, teacherSpaceId);
-        TeacherPlan? plan = TeacherPlan.GetById(connectionFactory, subscription.TeacherPlanId);
+        TeacherSubscription subscription = await GetRequiredActiveSubscriptionAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
+        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(connectionFactory, subscription.TeacherPlanId, cancellationToken: cancellationToken);
         if (plan is null)
         {
             throw new InvalidOperationException("The active subscription references a missing plan.");
         }
 
-        TeacherQuotaOverride? quotaOverride = TeacherQuotaOverride.GetAll(connectionFactory)
-            .FirstOrDefault(item => item.TeacherSpaceId == teacherSpaceId && item.LimitType == limitType);
+        TeacherQuotaOverride? quotaOverride = await TeacherQuotaOverride.GetByTeacherSpaceAndLimitTypeAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cleanLimitType,
+            cancellationToken: cancellationToken);
 
         if (quotaOverride is not null)
         {
@@ -55,7 +59,7 @@ public class QuotaService
             }
         }
 
-        return limitType switch
+        return cleanLimitType switch
         {
             "Students" => plan.MaxStudents,
             "Videos" => plan.MaxVideos,
@@ -65,63 +69,61 @@ public class QuotaService
         };
     }
 
-    public int GetStudentUsage(DatabaseConnectionFactory connectionFactory, long teacherSpaceId)
+    public async Task<int> GetStudentUsageAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return SpaceMember.GetAll(connectionFactory).Count(member =>
-            member.TeacherSpaceId == teacherSpaceId &&
-            member.Status == "Active" &&
-            StudentProfile.GetById(connectionFactory, member.PersonId) is not null);
+        return await SpaceMember.CountActiveStudentsByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
     }
 
-    public int GetCourseUsage(DatabaseConnectionFactory connectionFactory, long teacherSpaceId)
+    public async Task<int> GetCourseUsageAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Course.GetAll(connectionFactory).Count(course =>
-            course.TeacherSpaceId == teacherSpaceId && !course.IsDeleted);
+        return (await Course.GetByTeacherSpaceIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken))
+            .Count(course => !course.IsDeleted);
     }
 
-    public int GetVideoUsage(DatabaseConnectionFactory connectionFactory, long teacherSpaceId)
+    public async Task<int> GetVideoUsageAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return GetActiveSpaceVideos(connectionFactory, teacherSpaceId).Count;
+        return (await GetActiveSpaceVideosAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken)).Count;
     }
 
-    public decimal GetStorageUsageGB(DatabaseConnectionFactory connectionFactory, long teacherSpaceId)
+    public async Task<decimal> GetStorageUsageGBAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return GetActiveSpaceVideos(connectionFactory, teacherSpaceId)
+        return (await GetActiveSpaceVideosAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken))
             .Sum(video => video.ProviderStorageGB ?? 0m);
     }
 
     /// <summary>
     /// Returns true when adding the requested amount stays within the effective limit.
     /// </summary>
-    public bool CanAdd(
+    public async Task<bool> CanAddAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         string limitType,
-        decimal additionalAmount)
+        decimal additionalAmount,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
+        string cleanLimitType = ValidateLimitType(limitType);
+        InputValidator.RequireNonNegative(additionalAmount, nameof(additionalAmount));
 
-        if (additionalAmount < 0)
-        {
-            throw new ArgumentException("Additional amount cannot be negative.", nameof(additionalAmount));
-        }
-
-        decimal? limit = GetEffectiveLimit(connectionFactory, teacherSpaceId, limitType);
+        decimal? limit = await GetEffectiveLimitAsync(connectionFactory, teacherSpaceId, cleanLimitType, cancellationToken: cancellationToken);
         if (limit is null)
         {
             return true;
         }
 
-        decimal currentUsage = limitType switch
+        decimal currentUsage = cleanLimitType switch
         {
-            "Students" => GetStudentUsage(connectionFactory, teacherSpaceId),
-            "Videos" => GetVideoUsage(connectionFactory, teacherSpaceId),
-            "StorageGB" => GetStorageUsageGB(connectionFactory, teacherSpaceId),
-            "Courses" => GetCourseUsage(connectionFactory, teacherSpaceId),
+            "Students" => await GetStudentUsageAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken),
+            "Videos" => await GetVideoUsageAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken),
+            "StorageGB" => await GetStorageUsageGBAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken),
+            "Courses" => await GetCourseUsageAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken),
             _ => throw new ArgumentException("Unknown limit type.", nameof(limitType))
         };
 
@@ -131,45 +133,44 @@ public class QuotaService
     /// <summary>
     /// Sets a per-teacher override. Only PlatformAdmin can change quota overrides.
     /// </summary>
-    public bool SetOverride(
+    public async Task<bool> SetOverrideAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         string limitType,
         string overrideMode,
         decimal? overrideValue,
-        long changedByPersonId)
+        long changedByPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        ValidateLimitType(limitType);
+        string cleanLimitType = ValidateLimitType(limitType);
+        string cleanOverrideMode = InputValidator.RequireChoice(overrideMode, AllowedOverrideModes, nameof(overrideMode));
 
-        if (!AllowedOverrideModes.Contains(overrideMode))
-        {
-            throw new ArgumentException("Override mode must be Inherit, Limit, or Unlimited.", nameof(overrideMode));
-        }
-
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, changedByPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, changedByPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can override teacher quotas.");
         }
 
-        if (TeacherSpace.GetById(connectionFactory, teacherSpaceId) is null)
+        if (await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The TeacherSpace does not exist.");
         }
 
-        if (Person.GetById(connectionFactory, changedByPersonId) is null)
+        if (await Person.GetByIdAsync(connectionFactory, changedByPersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The changing person does not exist.");
         }
 
-        if (overrideMode == "Limit")
+        if (cleanOverrideMode == "Limit")
         {
-            if (overrideValue is null || overrideValue < 0)
+            if (overrideValue is null)
             {
                 throw new ArgumentException("Limit mode requires a nonnegative value.", nameof(overrideValue));
             }
 
-            if (limitType != "StorageGB" && overrideValue.Value != decimal.Truncate(overrideValue.Value))
+            InputValidator.RequireNonNegative(overrideValue.Value, nameof(overrideValue));
+
+            if (cleanLimitType != "StorageGB" && overrideValue.Value != decimal.Truncate(overrideValue.Value))
             {
                 throw new ArgumentException("This limit type requires a whole-number value.", nameof(overrideValue));
             }
@@ -179,36 +180,51 @@ public class QuotaService
             throw new ArgumentException("Inherit and Unlimited modes must not have a value.", nameof(overrideValue));
         }
 
-        TeacherQuotaOverride? existing = TeacherQuotaOverride.GetAll(connectionFactory)
-            .FirstOrDefault(item => item.TeacherSpaceId == teacherSpaceId && item.LimitType == limitType);
+        TeacherQuotaOverride? existing = await TeacherQuotaOverride.GetByTeacherSpaceAndLimitTypeAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cleanLimitType,
+            cancellationToken: cancellationToken);
 
         if (existing is null)
         {
-            TeacherQuotaOverride.Insert(
-                connectionFactory,
-                new TeacherQuotaOverride
-                {
-                    TeacherSpaceId = teacherSpaceId,
-                    LimitType = limitType,
-                    OverrideMode = overrideMode,
-                    OverrideValue = overrideValue,
-                    ChangedByPersonId = changedByPersonId
-                });
-            return true;
+            try
+            {
+                await TeacherQuotaOverride.InsertAsync(
+                    connectionFactory,
+                    new TeacherQuotaOverride
+                    {
+                        TeacherSpaceId = teacherSpaceId,
+                        LimitType = cleanLimitType,
+                        OverrideMode = cleanOverrideMode,
+                        OverrideValue = overrideValue,
+                        ChangedByPersonId = changedByPersonId
+                    }, cancellationToken: cancellationToken);
+                return true;
+            }
+            catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+            {
+                throw new InvalidOperationException(
+                    "A quota override for this limit type was changed at the same time. Try again.",
+                    exception);
+            }
         }
 
-        existing.OverrideMode = overrideMode;
+        existing.OverrideMode = cleanOverrideMode;
         existing.OverrideValue = overrideValue;
         existing.ChangedByPersonId = changedByPersonId;
-        return TeacherQuotaOverride.Update(connectionFactory, existing);
+        return await TeacherQuotaOverride.UpdateAsync(connectionFactory, existing, cancellationToken: cancellationToken);
     }
 
-    private static TeacherSubscription GetRequiredActiveSubscription(
+    private static async Task<TeacherSubscription> GetRequiredActiveSubscriptionAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
-        TeacherSubscription? subscription = TeacherSubscription.GetAll(connectionFactory)
-            .FirstOrDefault(item => item.TeacherSpaceId == teacherSpaceId && item.Status == "Active");
+        TeacherSubscription? subscription = await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
 
         if (subscription is null)
         {
@@ -218,38 +234,19 @@ public class QuotaService
         return subscription;
     }
 
-    private static List<Video> GetActiveSpaceVideos(
+    private static async Task<List<Video>> GetActiveSpaceVideosAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
-        List<long> courseIds = Course.GetAll(connectionFactory)
-            .Where(course => course.TeacherSpaceId == teacherSpaceId)
-            .Select(course => course.CourseId)
-            .ToList();
-
-        HashSet<long> sectionIds = CourseSection.GetAll(connectionFactory)
-            .Where(section => courseIds.Contains(section.CourseId))
-            .Select(section => section.CourseSectionId)
-            .ToHashSet();
-
-        HashSet<long> lessonIds = Lesson.GetAll(connectionFactory)
-            .Where(lesson => sectionIds.Contains(lesson.CourseSectionId))
-            .Select(lesson => lesson.LessonId)
-            .ToHashSet();
-
-        HashSet<string> activeStatuses = new HashSet<string> { "Pending", "Processing", "Ready" };
-        return Video.GetAll(connectionFactory)
-            .Where(video => lessonIds.Contains(video.LessonId) && activeStatuses.Contains(video.ProcessingStatus))
-            .ToList();
+        return await Video.GetActiveByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
     }
 
-    private static void ValidateLimitType(string limitType)
+    private static string ValidateLimitType(string limitType)
     {
-        if (!AllowedLimitTypes.Contains(limitType))
-        {
-            throw new ArgumentException(
-                "Limit type must be Students, Videos, StorageGB, or Courses.",
-                nameof(limitType));
-        }
+        return InputValidator.RequireChoice(limitType, AllowedLimitTypes, nameof(limitType));
     }
 }

@@ -8,179 +8,229 @@ namespace EduHub.Business;
 /// </summary>
 public class CourseContentService
 {
-    public long AddSection(
+    public async Task<long> AddSectionAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
         string title,
         string? description,
-        int sortOrder)
+        int sortOrder,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted)
         {
             throw new InvalidOperationException("The course does not exist or is deleted.");
         }
 
         string cleanTitle = ValidateTitle(title, "Section");
-        if (sortOrder < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(sortOrder), "Sort order cannot be negative.");
-        }
+        InputValidator.RequireRange(sortOrder, nameof(sortOrder), 0, int.MaxValue);
 
-        bool orderUsed = CourseSection.GetAll(connectionFactory).Any(section =>
-            section.CourseId == courseId && section.SortOrder == sortOrder);
+        bool orderUsed = await CourseSection.OrderUsedAsync(
+            connectionFactory,
+            courseId,
+            sortOrder,
+            null,
+            cancellationToken);
         if (orderUsed)
         {
             throw new InvalidOperationException("Another section in this course already uses that SortOrder.");
         }
 
-        return CourseSection.Insert(
-            connectionFactory,
-            new CourseSection
-            {
-                CourseId = courseId,
-                Title = cleanTitle,
-                Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
-                SortOrder = sortOrder
-            });
+        try
+        {
+            return await CourseSection.InsertAsync(
+                connectionFactory,
+                new CourseSection
+                {
+                    CourseId = courseId,
+                    Title = cleanTitle,
+                    Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                    SortOrder = sortOrder
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "Another section in this course already uses that SortOrder.",
+                exception);
+        }
     }
 
-    public bool UpdateSection(
+    public async Task<bool> UpdateSectionAsync(
         DatabaseConnectionFactory connectionFactory,
-        CourseSection section)
+        long courseSectionId,
+        string title,
+        string? description,
+        int sortOrder,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        ArgumentNullException.ThrowIfNull(section);
 
-        string cleanTitle = ValidateTitle(section.Title, "Section");
-        if (section.SortOrder < 0)
+        string cleanTitle = ValidateTitle(title, "Section");
+        InputValidator.RequireRange(sortOrder, nameof(sortOrder), 0, int.MaxValue);
+
+        CourseSection? section = await CourseSection.GetByIdAsync(connectionFactory, courseSectionId, cancellationToken: cancellationToken);
+        if (section is null)
         {
-            throw new ArgumentOutOfRangeException(nameof(section), "Sort order cannot be negative.");
+            return false;
         }
 
-        bool orderUsed = CourseSection.GetAll(connectionFactory).Any(item =>
-            item.CourseId == section.CourseId &&
-            item.CourseSectionId != section.CourseSectionId &&
-            item.SortOrder == section.SortOrder);
+        bool orderUsed = await CourseSection.OrderUsedAsync(
+            connectionFactory,
+            section.CourseId,
+            sortOrder,
+            section.CourseSectionId,
+            cancellationToken);
         if (orderUsed)
         {
             throw new InvalidOperationException("Another section in this course already uses that SortOrder.");
         }
 
         section.Title = cleanTitle;
-        section.Description = string.IsNullOrWhiteSpace(section.Description) ? null : section.Description.Trim();
-        return CourseSection.Update(connectionFactory, section);
+        section.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        section.SortOrder = sortOrder;
+        try
+        {
+            return await CourseSection.UpdateAsync(connectionFactory, section, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "Another section in this course already uses that SortOrder.",
+                exception);
+        }
     }
 
-    public long AddLesson(
+    public async Task<long> AddLessonAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseSectionId,
         string title,
         string? description,
         int sortOrder,
         bool isPublished = false,
-        DateTime? availableAt = null)
+        DateTime? availableAt = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (CourseSection.GetById(connectionFactory, courseSectionId) is null)
+        if (await CourseSection.GetByIdAsync(connectionFactory, courseSectionId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The course section does not exist.");
         }
 
         string cleanTitle = ValidateTitle(title, "Lesson");
-        if (sortOrder < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(sortOrder), "Sort order cannot be negative.");
-        }
+        InputValidator.RequireRange(sortOrder, nameof(sortOrder), 0, int.MaxValue);
 
-        bool orderUsed = Lesson.GetAll(connectionFactory).Any(lesson =>
-            lesson.CourseSectionId == courseSectionId && lesson.SortOrder == sortOrder);
+        bool orderUsed = await Lesson.OrderUsedAsync(
+            connectionFactory,
+            courseSectionId,
+            sortOrder,
+            null,
+            cancellationToken);
         if (orderUsed)
         {
             throw new InvalidOperationException("Another lesson in this section already uses that SortOrder.");
         }
 
-        return Lesson.Insert(
-            connectionFactory,
-            new Lesson
-            {
-                CourseSectionId = courseSectionId,
-                Title = cleanTitle,
-                Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
-                SortOrder = sortOrder,
-                IsPublished = isPublished,
-                AvailableAt = availableAt?.ToUniversalTime()
-            });
+        try
+        {
+            return await Lesson.InsertAsync(
+                connectionFactory,
+                new Lesson
+                {
+                    CourseSectionId = courseSectionId,
+                    Title = cleanTitle,
+                    Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                    SortOrder = sortOrder,
+                    IsPublished = isPublished,
+                    AvailableAt = availableAt?.ToUniversalTime()
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "Another lesson in this section already uses that SortOrder.",
+                exception);
+        }
     }
 
-    public bool UpdateLesson(
+    public async Task<bool> UpdateLessonAsync(
         DatabaseConnectionFactory connectionFactory,
-        Lesson lesson)
+        long lessonId,
+        string title,
+        string? description,
+        int sortOrder,
+        DateTime? availableAt,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        ArgumentNullException.ThrowIfNull(lesson);
 
-        string cleanTitle = ValidateTitle(lesson.Title, "Lesson");
-        if (lesson.SortOrder < 0)
+        string cleanTitle = ValidateTitle(title, "Lesson");
+        InputValidator.RequireRange(sortOrder, nameof(sortOrder), 0, int.MaxValue);
+
+        Lesson? lesson = await Lesson.GetByIdAsync(connectionFactory, lessonId, cancellationToken: cancellationToken);
+        if (lesson is null)
         {
-            throw new ArgumentOutOfRangeException(nameof(lesson), "Sort order cannot be negative.");
+            return false;
         }
 
-        bool orderUsed = Lesson.GetAll(connectionFactory).Any(item =>
-            item.CourseSectionId == lesson.CourseSectionId &&
-            item.LessonId != lesson.LessonId &&
-            item.SortOrder == lesson.SortOrder);
+        bool orderUsed = await Lesson.OrderUsedAsync(
+            connectionFactory,
+            lesson.CourseSectionId,
+            sortOrder,
+            lesson.LessonId,
+            cancellationToken);
         if (orderUsed)
         {
             throw new InvalidOperationException("Another lesson in this section already uses that SortOrder.");
         }
 
         lesson.Title = cleanTitle;
-        lesson.Description = string.IsNullOrWhiteSpace(lesson.Description) ? null : lesson.Description.Trim();
-        if (lesson.AvailableAt is not null)
+        lesson.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        lesson.SortOrder = sortOrder;
+        lesson.AvailableAt = availableAt?.ToUniversalTime();
+        try
         {
-            lesson.AvailableAt = lesson.AvailableAt.Value.ToUniversalTime();
+            return await Lesson.UpdateAsync(connectionFactory, lesson, cancellationToken: cancellationToken);
         }
-
-        return Lesson.Update(connectionFactory, lesson);
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "Another lesson in this section already uses that SortOrder.",
+                exception);
+        }
     }
 
-    public bool SetLessonPublished(
+    public async Task<bool> SetLessonPublishedAsync(
         DatabaseConnectionFactory connectionFactory,
         long lessonId,
-        bool isPublished)
+        bool isPublished,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Lesson? lesson = Lesson.GetById(connectionFactory, lessonId);
+        Lesson? lesson = await Lesson.GetByIdAsync(connectionFactory, lessonId, cancellationToken: cancellationToken);
         if (lesson is null)
         {
             return false;
         }
 
         lesson.IsPublished = isPublished;
-        return Lesson.Update(connectionFactory, lesson);
+        return await Lesson.UpdateAsync(connectionFactory, lesson, cancellationToken: cancellationToken);
     }
 
-    public List<CourseSection> GetSections(DatabaseConnectionFactory connectionFactory, long courseId)
+    public async Task<List<CourseSection>> GetSectionsAsync(DatabaseConnectionFactory connectionFactory, long courseId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return CourseSection.GetAll(connectionFactory)
-            .Where(section => section.CourseId == courseId)
-            .OrderBy(section => section.SortOrder)
-            .ToList();
+        return await CourseSection.GetByCourseIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
     }
 
-    public List<Lesson> GetLessons(DatabaseConnectionFactory connectionFactory, long courseSectionId)
+    public async Task<List<Lesson>> GetLessonsAsync(DatabaseConnectionFactory connectionFactory, long courseSectionId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Lesson.GetAll(connectionFactory)
-            .Where(lesson => lesson.CourseSectionId == courseSectionId)
-            .OrderBy(lesson => lesson.SortOrder)
-            .ToList();
+        return await Lesson.GetByCourseSectionIdAsync(connectionFactory, courseSectionId, cancellationToken: cancellationToken);
     }
 
     private static string ValidateTitle(string? title, string entityName)

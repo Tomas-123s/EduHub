@@ -23,22 +23,23 @@ public class TeacherPostService
     /// <summary>
     /// Creates a post as the TeacherSpace owner.
     /// </summary>
-    public long CreatePost(
+    public async Task<long> CreatePostAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         long createdByPersonId,
         string content,
-        string audience)
+        string audience,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status == "Deleted")
         {
             throw new InvalidOperationException("The TeacherSpace does not exist or is deleted.");
         }
 
-        if (!_authorizationService.IsSpaceOwner(connectionFactory, teacherSpaceId, createdByPersonId))
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, teacherSpaceId, createdByPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can create posts.");
         }
@@ -46,7 +47,7 @@ public class TeacherPostService
         string cleanContent = ValidateContent(content);
         string cleanAudience = ValidateAudience(audience);
 
-        return TeacherPost.Insert(
+        return await TeacherPost.InsertAsync(
             connectionFactory,
             new TeacherPost
             {
@@ -54,84 +55,87 @@ public class TeacherPostService
                 CreatedByPersonId = createdByPersonId,
                 Content = cleanContent,
                 Audience = cleanAudience
-            });
+            }, cancellationToken: cancellationToken);
     }
 
-    public bool UpdatePost(
+    public async Task<bool> UpdatePostAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherPostId,
         string content,
         string audience,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherPost? post = TeacherPost.GetById(connectionFactory, teacherPostId);
+        TeacherPost? post = await TeacherPost.GetByIdAsync(connectionFactory, teacherPostId, cancellationToken: cancellationToken);
         if (post is null)
         {
             return false;
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, post.TeacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, post.TeacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status == "Deleted")
         {
             throw new InvalidOperationException("The post's TeacherSpace is deleted.");
         }
 
-        if (!_authorizationService.IsSpaceOwner(connectionFactory, post.TeacherSpaceId, actorPersonId))
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, post.TeacherSpaceId, actorPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can edit posts.");
         }
 
         post.Content = ValidateContent(content);
         post.Audience = ValidateAudience(audience);
-        return TeacherPost.Update(connectionFactory, post);
+        return await TeacherPost.UpdateAsync(connectionFactory, post, cancellationToken: cancellationToken);
     }
 
-    public bool DeletePost(
+    public async Task<bool> DeletePostAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherPostId,
-        long actorPersonId)
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherPost? post = TeacherPost.GetById(connectionFactory, teacherPostId);
+        TeacherPost? post = await TeacherPost.GetByIdAsync(connectionFactory, teacherPostId, cancellationToken: cancellationToken);
         if (post is null)
         {
             return false;
         }
 
-        if (!_authorizationService.IsSpaceOwner(connectionFactory, post.TeacherSpaceId, actorPersonId))
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, post.TeacherSpaceId, actorPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can delete posts.");
         }
 
-        return TeacherPost.Delete(connectionFactory, teacherPostId);
+        return await TeacherPost.DeleteAsync(connectionFactory, teacherPostId, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Returns the posts visible to one student based on Active membership, Active paid
     /// enrollments in the space's courses, and the post audience.
     /// </summary>
-    public List<TeacherPost> GetVisiblePostsForStudent(
+    public async Task<List<TeacherPost>> GetVisiblePostsForStudentAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
-        long studentPersonId)
+        long studentPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
         if (space is null || space.Status != "Active")
         {
             return new List<TeacherPost>();
         }
 
-        if (StudentProfile.GetById(connectionFactory, studentPersonId) is null)
+        if (await StudentProfile.GetByIdAsync(connectionFactory, studentPersonId, cancellationToken: cancellationToken) is null)
         {
             return new List<TeacherPost>();
         }
 
-        SpaceMember? membership = SpaceMember.GetAll(connectionFactory).FirstOrDefault(member =>
+        SpaceMember? membership = (await SpaceMember.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).FirstOrDefault(member =>
             member.TeacherSpaceId == teacherSpaceId &&
             member.PersonId == studentPersonId &&
             member.Status == "Active");
@@ -140,12 +144,12 @@ public class TeacherPostService
             return new List<TeacherPost>();
         }
 
-        HashSet<long> courseIds = Course.GetAll(connectionFactory)
+        HashSet<long> courseIds = (await Course.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(course => course.TeacherSpaceId == teacherSpaceId && !course.IsDeleted)
             .Select(course => course.CourseId)
             .ToHashSet();
 
-        List<CourseEnrollment> activeEnrollments = CourseEnrollment.GetAll(connectionFactory)
+        List<CourseEnrollment> activeEnrollments = (await CourseEnrollment.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(enrollment =>
                 enrollment.SpaceMemberId == membership.SpaceMemberId &&
                 enrollment.Status == "Active" &&
@@ -164,7 +168,7 @@ public class TeacherPostService
             allowedAudiences.Add("OfflineOnly");
         }
 
-        return TeacherPost.GetAll(connectionFactory)
+        return (await TeacherPost.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(post =>
                 post.TeacherSpaceId == teacherSpaceId &&
                 allowedAudiences.Contains(post.Audience))
@@ -175,19 +179,20 @@ public class TeacherPostService
     /// <summary>
     /// Returns all posts in a space for management by its owner.
     /// </summary>
-    public List<TeacherPost> GetPostsForOwner(
+    public async Task<List<TeacherPost>> GetPostsForOwnerAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
-        long ownerPersonId)
+        long ownerPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!_authorizationService.IsSpaceOwner(connectionFactory, teacherSpaceId, ownerPersonId))
+        if (!await _authorizationService.IsSpaceOwnerAsync(connectionFactory, teacherSpaceId, ownerPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can view all posts.");
         }
 
-        return TeacherPost.GetAll(connectionFactory)
+        return (await TeacherPost.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(post => post.TeacherSpaceId == teacherSpaceId)
             .OrderByDescending(post => post.CreatedAt)
             .ToList();

@@ -11,21 +11,22 @@ public class TeacherSubscriptionService
     /// <summary>
     /// Creates a Pending or Active subscription using the selected plan's duration.
     /// </summary>
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
         long teacherPlanId,
         DateTime startedAt,
-        bool activateImmediately = false)
+        bool activateImmediately = false,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (TeacherSpace.GetById(connectionFactory, teacherSpaceId) is null)
+        if (await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The TeacherSpace does not exist.");
         }
 
-        TeacherPlan? plan = TeacherPlan.GetById(connectionFactory, teacherPlanId);
+        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(connectionFactory, teacherPlanId, cancellationToken: cancellationToken);
         if (plan is null || !plan.IsActive)
         {
             throw new InvalidOperationException("The selected plan does not exist or is inactive.");
@@ -38,31 +39,45 @@ public class TeacherSubscriptionService
             throw new ArgumentException("Subscription start must be before expiration.");
         }
 
-        if (activateImmediately && GetActiveForSpace(connectionFactory, teacherSpaceId) is not null)
+        if (activateImmediately)
         {
-            throw new InvalidOperationException("The TeacherSpace already has an Active subscription.");
+            TeacherSubscription? active = await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
+                connectionFactory,
+                teacherSpaceId,
+                cancellationToken: cancellationToken);
+            if (active is not null)
+            {
+                throw new InvalidOperationException("The TeacherSpace already has an Active subscription.");
+            }
         }
 
-        return TeacherSubscription.Insert(
-            connectionFactory,
-            new TeacherSubscription
-            {
-                TeacherSpaceId = teacherSpaceId,
-                TeacherPlanId = teacherPlanId,
-                StartedAt = start,
-                ExpiresAt = expires,
-                Status = activateImmediately ? "Active" : "Pending"
-            });
+        try
+        {
+            return await TeacherSubscription.InsertAsync(
+                connectionFactory,
+                new TeacherSubscription
+                {
+                    TeacherSpaceId = teacherSpaceId,
+                    TeacherPlanId = teacherPlanId,
+                    StartedAt = start,
+                    ExpiresAt = expires,
+                    Status = activateImmediately ? "Active" : "Pending"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("The TeacherSpace already has an Active subscription.", exception);
+        }
     }
 
     /// <summary>
     /// Activates a Pending subscription when no other Active subscription exists for the space.
     /// </summary>
-    public bool Activate(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId)
+    public async Task<bool> ActivateAsync(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSubscription? subscription = TeacherSubscription.GetById(connectionFactory, teacherSubscriptionId);
+        TeacherSubscription? subscription = await TeacherSubscription.GetByIdAsync(connectionFactory, teacherSubscriptionId, cancellationToken: cancellationToken);
         if (subscription is null)
         {
             return false;
@@ -73,32 +88,44 @@ public class TeacherSubscriptionService
             throw new InvalidOperationException("Only a Pending subscription can be activated.");
         }
 
-        TeacherSubscription? active = GetActiveForSpace(connectionFactory, subscription.TeacherSpaceId);
-        if (active is not null && active.TeacherSubscriptionId != subscription.TeacherSubscriptionId)
+        TeacherSubscription? active = await TeacherSubscription.GetActiveByTeacherSpaceIdExcludingAsync(
+            connectionFactory,
+            subscription.TeacherSpaceId,
+            subscription.TeacherSubscriptionId,
+            cancellationToken: cancellationToken);
+        if (active is not null)
         {
             throw new InvalidOperationException("The TeacherSpace already has an Active subscription.");
         }
 
         subscription.Status = "Active";
-        return TeacherSubscription.Update(connectionFactory, subscription);
+        try
+        {
+            return await TeacherSubscription.UpdateAsync(connectionFactory, subscription, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("The TeacherSpace already has an Active subscription.", exception);
+        }
     }
 
-    public bool Cancel(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId)
+    public async Task<bool> CancelAsync(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId, CancellationToken cancellationToken = default)
     {
-        return ChangeStatus(connectionFactory, teacherSubscriptionId, "Cancelled", new[] { "Pending", "Active" });
+        return await ChangeStatusAsync(connectionFactory, teacherSubscriptionId, "Cancelled", new[] { "Pending", "Active" }, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Marks a subscription Expired only after its ExpiresAt time has been reached.
     /// </summary>
-    public bool Expire(
+    public async Task<bool> ExpireAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSubscriptionId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSubscription? subscription = TeacherSubscription.GetById(connectionFactory, teacherSubscriptionId);
+        TeacherSubscription? subscription = await TeacherSubscription.GetByIdAsync(connectionFactory, teacherSubscriptionId, cancellationToken: cancellationToken);
         if (subscription is null)
         {
             return false;
@@ -117,38 +144,45 @@ public class TeacherSubscriptionService
         }
 
         subscription.Status = "Expired";
-        return TeacherSubscription.Update(connectionFactory, subscription);
+        return await TeacherSubscription.UpdateAsync(connectionFactory, subscription, cancellationToken: cancellationToken);
     }
 
-    public TeacherSubscription? GetActiveForSpace(
+    public async Task<TeacherSubscription?> GetActiveForSpaceAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSubscription.GetAll(connectionFactory)
-            .FirstOrDefault(s => s.TeacherSpaceId == teacherSpaceId && s.Status == "Active");
+        return await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
     }
 
-    public List<TeacherSubscription> GetBySpace(
+    public async Task<List<TeacherSubscription>> GetBySpaceAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSubscription.GetAll(connectionFactory)
-            .Where(s => s.TeacherSpaceId == teacherSpaceId)
+        return (await TeacherSubscription.GetByTeacherSpaceIdAsync(
+                connectionFactory,
+                teacherSpaceId,
+                cancellationToken: cancellationToken))
             .OrderByDescending(s => s.CreatedAt)
             .ToList();
     }
 
-    private static bool ChangeStatus(
+    private static async Task<bool> ChangeStatusAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSubscriptionId,
         string newStatus,
-        string[] allowedCurrentStatuses)
+        string[] allowedCurrentStatuses,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSubscription? subscription = TeacherSubscription.GetById(connectionFactory, teacherSubscriptionId);
+        TeacherSubscription? subscription = await TeacherSubscription.GetByIdAsync(connectionFactory, teacherSubscriptionId, cancellationToken: cancellationToken);
         if (subscription is null)
         {
             return false;
@@ -161,6 +195,6 @@ public class TeacherSubscriptionService
         }
 
         subscription.Status = newStatus;
-        return TeacherSubscription.Update(connectionFactory, subscription);
+        return await TeacherSubscription.UpdateAsync(connectionFactory, subscription, cancellationToken: cancellationToken);
     }
 }

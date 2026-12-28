@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -31,57 +31,130 @@ public class AssessmentAttempt
     /// <summary>
     /// Returns all rows from dbo.AssessmentAttempts ordered by primary key.
     /// </summary>
-    public static List<AssessmentAttempt> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<AssessmentAttempt>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<AssessmentAttempt>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<AssessmentAttempt>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT AssessmentAttemptId, AssessmentId, CourseEnrollmentId, AttemptNumber, StartedAt, SubmittedAt, Status, TotalMarks, EarnedMarks, GradingStatus
             FROM dbo.AssessmentAttempts
             ORDER BY AssessmentAttemptId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<AssessmentAttempt> items = new List<AssessmentAttempt>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapAssessmentAttempt(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static AssessmentAttempt? GetById(DatabaseConnectionFactory connectionFactory, long assessmentAttemptId)
+    public static async Task<AssessmentAttempt?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentAttemptId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, assessmentAttemptId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<AssessmentAttempt?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long assessmentAttemptId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, assessmentAttemptId, cancellationToken);
+    }
+
+    private static async Task<AssessmentAttempt?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long assessmentAttemptId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT AssessmentAttemptId, AssessmentId, CourseEnrollmentId, AttemptNumber, StartedAt, SubmittedAt, Status, TotalMarks, EarnedMarks, GradingStatus
             FROM dbo.AssessmentAttempts
             WHERE AssessmentAttemptId = @AssessmentAttemptId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentAttemptId", SqlDbType.BigInt, assessmentAttemptId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapAssessmentAttempt(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.AssessmentAttempts and returns the generated AssessmentAttemptId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, AssessmentAttempt entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        AssessmentAttempt entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        AssessmentAttempt entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        AssessmentAttempt entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -90,10 +163,8 @@ public class AssessmentAttempt
             OUTPUT INSERTED.AssessmentAttemptId
             VALUES (@AssessmentId, @CourseEnrollmentId, @AttemptNumber, @SubmittedAt, @Status, @TotalMarks, @EarnedMarks, @GradingStatus);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentId", SqlDbType.BigInt, entity.AssessmentId);
         AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, entity.CourseEnrollmentId);
         AddParameter(command, "@AttemptNumber", SqlDbType.TinyInt, entity.AttemptNumber);
@@ -103,19 +174,45 @@ public class AssessmentAttempt
         AddParameter(command, "@EarnedMarks", SqlDbType.Decimal, entity.EarnedMarks, precision: 8, scale: 2);
         AddParameter(command, "@GradingStatus", SqlDbType.NVarChar, entity.GradingStatus, size: 20);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, AssessmentAttempt entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        AssessmentAttempt entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        AssessmentAttempt entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        AssessmentAttempt entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -132,10 +229,8 @@ public class AssessmentAttempt
             GradingStatus = @GradingStatus
             WHERE AssessmentAttemptId = @AssessmentAttemptId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentId", SqlDbType.BigInt, entity.AssessmentId);
         AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, entity.CourseEnrollmentId);
         AddParameter(command, "@AttemptNumber", SqlDbType.TinyInt, entity.AttemptNumber);
@@ -147,25 +242,170 @@ public class AssessmentAttempt
         AddParameter(command, "@GradingStatus", SqlDbType.NVarChar, entity.GradingStatus, size: 20);
         AddParameter(command, "@AssessmentAttemptId", SqlDbType.BigInt, entity.AssessmentAttemptId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long assessmentAttemptId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentAttemptId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, assessmentAttemptId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long assessmentAttemptId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, assessmentAttemptId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long assessmentAttemptId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.AssessmentAttempts
             WHERE AssessmentAttemptId = @AssessmentAttemptId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@AssessmentAttemptId", SqlDbType.BigInt, assessmentAttemptId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByAssessmentAndEnrollment query.
+    /// </summary>
+    public static async Task<List<AssessmentAttempt>> GetByAssessmentAndEnrollmentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentId,
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT AssessmentAttemptId, AssessmentId, CourseEnrollmentId, AttemptNumber, StartedAt, SubmittedAt, Status, TotalMarks, EarnedMarks, GradingStatus
+            FROM dbo.AssessmentAttempts
+            WHERE AssessmentId = @AssessmentId AND CourseEnrollmentId = @CourseEnrollmentId
+            ORDER BY AssessmentAttemptId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@AssessmentId", SqlDbType.BigInt, assessmentId);
+        AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, courseEnrollmentId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<AssessmentAttempt> items = new List<AssessmentAttempt>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapAssessmentAttempt(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByAssessmentAndEnrollment query inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<AssessmentAttempt>> GetByAssessmentAndEnrollmentAsync(
+        DatabaseTransaction transaction,
+        long assessmentId,
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT AssessmentAttemptId, AssessmentId, CourseEnrollmentId, AttemptNumber, StartedAt, SubmittedAt, Status, TotalMarks, EarnedMarks, GradingStatus
+            FROM dbo.AssessmentAttempts
+            WHERE AssessmentId = @AssessmentId AND CourseEnrollmentId = @CourseEnrollmentId
+            ORDER BY AssessmentAttemptId;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@AssessmentId", SqlDbType.BigInt, assessmentId);
+        AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, courseEnrollmentId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<AssessmentAttempt> items = new List<AssessmentAttempt>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapAssessmentAttempt(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByAssessmentId query.
+    /// </summary>
+    public static async Task<List<AssessmentAttempt>> GetByAssessmentIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long assessmentId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT AssessmentAttemptId, AssessmentId, CourseEnrollmentId, AttemptNumber, StartedAt, SubmittedAt, Status, TotalMarks, EarnedMarks, GradingStatus
+            FROM dbo.AssessmentAttempts
+            WHERE AssessmentId = @AssessmentId
+            ORDER BY AssessmentAttemptId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@AssessmentId", SqlDbType.BigInt, assessmentId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<AssessmentAttempt> items = new List<AssessmentAttempt>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapAssessmentAttempt(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByEnrollmentId query.
+    /// </summary>
+    public static async Task<List<AssessmentAttempt>> GetByEnrollmentIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT AssessmentAttemptId, AssessmentId, CourseEnrollmentId, AttemptNumber, StartedAt, SubmittedAt, Status, TotalMarks, EarnedMarks, GradingStatus
+            FROM dbo.AssessmentAttempts
+            WHERE CourseEnrollmentId = @CourseEnrollmentId
+            ORDER BY AssessmentAttemptId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@CourseEnrollmentId", SqlDbType.BigInt, courseEnrollmentId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<AssessmentAttempt> items = new List<AssessmentAttempt>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapAssessmentAttempt(reader));
+        }
+
+        return items;
     }
 
     private static AssessmentAttempt MapAssessmentAttempt(SqlDataReader reader)

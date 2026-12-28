@@ -19,7 +19,7 @@ public class AssessmentService
         _authorizationService = authorizationService;
     }
 
-    public long Create(
+    public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
         string title,
@@ -29,11 +29,12 @@ public class AssessmentService
         bool randomizeQuestions = false,
         bool randomizeOptions = false,
         DateTime? availableAt = null,
-        DateTime? closedAt = null)
+        DateTime? closedAt = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null || course.IsDeleted)
         {
             throw new InvalidOperationException("The course does not exist or is deleted.");
@@ -55,10 +56,10 @@ public class AssessmentService
         };
 
         ValidateDates(assessment.AvailableAt, assessment.ClosedAt);
-        return Assessment.Insert(connectionFactory, assessment);
+        return await Assessment.InsertAsync(connectionFactory, assessment, cancellationToken: cancellationToken);
     }
 
-    public bool Update(
+    public async Task<bool> UpdateAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentId,
         string title,
@@ -68,11 +69,12 @@ public class AssessmentService
         bool randomizeQuestions,
         bool randomizeOptions,
         DateTime? availableAt,
-        DateTime? closedAt)
+        DateTime? closedAt,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Assessment? assessment = Assessment.GetById(connectionFactory, assessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, assessmentId, cancellationToken: cancellationToken);
         if (assessment is null)
         {
             return false;
@@ -98,21 +100,22 @@ public class AssessmentService
         assessment.RandomizeOptions = randomizeOptions;
         assessment.AvailableAt = openAt;
         assessment.ClosedAt = closeAt;
-        return Assessment.Update(connectionFactory, assessment);
+        return await Assessment.UpdateAsync(connectionFactory, assessment, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Publishes or unpublishes an assessment. Publishing requires at least one question
     /// and exactly one correct option for every MultipleChoice question.
     /// </summary>
-    public bool SetPublished(
+    public async Task<bool> SetPublishedAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentId,
-        bool isPublished)
+        bool isPublished,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Assessment? assessment = Assessment.GetById(connectionFactory, assessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, assessmentId, cancellationToken: cancellationToken);
         if (assessment is null)
         {
             return false;
@@ -120,7 +123,7 @@ public class AssessmentService
 
         if (isPublished)
         {
-            List<AssessmentQuestion> questions = AssessmentQuestion.GetAll(connectionFactory)
+            List<AssessmentQuestion> questions = (await AssessmentQuestion.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
                 .Where(question => question.AssessmentId == assessmentId)
                 .ToList();
 
@@ -131,7 +134,7 @@ public class AssessmentService
 
             foreach (AssessmentQuestion question in questions.Where(q => q.QuestionType == "MultipleChoice"))
             {
-                int correctCount = AssessmentQuestionOption.GetAll(connectionFactory)
+                int correctCount = (await AssessmentQuestionOption.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
                     .Count(option => option.AssessmentQuestionId == question.AssessmentQuestionId && option.IsCorrect);
                 if (correctCount != 1)
                 {
@@ -142,29 +145,30 @@ public class AssessmentService
         }
 
         assessment.IsPublished = isPublished;
-        return Assessment.Update(connectionFactory, assessment);
+        return await Assessment.UpdateAsync(connectionFactory, assessment, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Reveals correct answers after the assessment is closed and all submitted attempts are graded.
     /// </summary>
-    public bool RevealCorrectAnswers(
+    public async Task<bool> RevealCorrectAnswersAsync(
         DatabaseConnectionFactory connectionFactory,
         long assessmentId,
         long actorPersonId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        Assessment? assessment = Assessment.GetById(connectionFactory, assessmentId);
+        Assessment? assessment = await Assessment.GetByIdAsync(connectionFactory, assessmentId, cancellationToken: cancellationToken);
         if (assessment is null)
         {
             return false;
         }
 
-        Course? course = Course.GetById(connectionFactory, assessment.CourseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, assessment.CourseId, cancellationToken: cancellationToken);
         if (course is null ||
-            !_authorizationService.IsSpaceOwner(connectionFactory, course.TeacherSpaceId, actorPersonId))
+            !await _authorizationService.IsSpaceOwnerAsync(connectionFactory, course.TeacherSpaceId, actorPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only the TeacherSpace owner can reveal correct answers.");
         }
@@ -175,7 +179,7 @@ public class AssessmentService
             throw new InvalidOperationException("Correct answers can only be revealed after the assessment is closed.");
         }
 
-        bool gradingPending = AssessmentAttempt.GetAll(connectionFactory).Any(attempt =>
+        bool gradingPending = (await AssessmentAttempt.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(attempt =>
             attempt.AssessmentId == assessmentId &&
             attempt.Status == "Submitted" &&
             attempt.GradingStatus != "Complete");
@@ -188,22 +192,22 @@ public class AssessmentService
         {
             assessment.CorrectAnswersRevealedAt = now;
             assessment.CorrectAnswersRevealedByPersonId = actorPersonId;
-            return Assessment.Update(connectionFactory, assessment);
+            return await Assessment.UpdateAsync(connectionFactory, assessment, cancellationToken: cancellationToken);
         }
 
         return true;
     }
 
-    public Assessment? GetById(DatabaseConnectionFactory connectionFactory, long assessmentId)
+    public async Task<Assessment?> GetByIdAsync(DatabaseConnectionFactory connectionFactory, long assessmentId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Assessment.GetById(connectionFactory, assessmentId);
+        return await Assessment.GetByIdAsync(connectionFactory, assessmentId, cancellationToken: cancellationToken);
     }
 
-    public List<Assessment> GetByCourse(DatabaseConnectionFactory connectionFactory, long courseId)
+    public async Task<List<Assessment>> GetByCourseAsync(DatabaseConnectionFactory connectionFactory, long courseId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return Assessment.GetAll(connectionFactory)
+        return (await Assessment.GetAllAsync(connectionFactory, cancellationToken: cancellationToken))
             .Where(assessment => assessment.CourseId == courseId)
             .OrderBy(assessment => assessment.CreatedAt)
             .ToList();

@@ -19,33 +19,35 @@ public class TeacherSubscriptionPaymentService
     /// <summary>
     /// Creates a Pending payment snapshot for a subscription.
     /// </summary>
-    public long CreatePayment(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId)
+    public async Task<long> CreatePaymentAsync(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSubscription? subscription = TeacherSubscription.GetById(connectionFactory, teacherSubscriptionId);
+        TeacherSubscription? subscription = await TeacherSubscription.GetByIdAsync(connectionFactory, teacherSubscriptionId, cancellationToken: cancellationToken);
         if (subscription is null)
         {
             throw new InvalidOperationException("The subscription does not exist.");
         }
 
-        bool alreadyHasPayment = TeacherSubscriptionPayment.GetAll(connectionFactory).Any(payment =>
-            payment.TeacherSubscriptionId == teacherSubscriptionId &&
-            payment.Status != "Cancelled");
-        if (alreadyHasPayment)
+        TeacherSubscriptionPayment? existingPayment =
+            await TeacherSubscriptionPayment.GetNonCancelledByTeacherSubscriptionIdAsync(
+                connectionFactory,
+                teacherSubscriptionId,
+                cancellationToken: cancellationToken);
+        if (existingPayment is not null)
         {
             throw new InvalidOperationException("This subscription already has a payment record.");
         }
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, subscription.TeacherSpaceId);
-        TeacherPlan? plan = TeacherPlan.GetById(connectionFactory, subscription.TeacherPlanId);
-        Person? teacher = space is null ? null : Person.GetById(connectionFactory, space.OwnerPersonId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, subscription.TeacherSpaceId, cancellationToken: cancellationToken);
+        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(connectionFactory, subscription.TeacherPlanId, cancellationToken: cancellationToken);
+        Person? teacher = space is null ? null : await Person.GetByIdAsync(connectionFactory, space.OwnerPersonId, cancellationToken: cancellationToken);
         if (space is null || plan is null || teacher is null)
         {
             throw new InvalidOperationException("Subscription snapshot data is incomplete.");
         }
 
-        return TeacherSubscriptionPayment.Insert(
+        return await TeacherSubscriptionPayment.InsertAsync(
             connectionFactory,
             new TeacherSubscriptionPayment
             {
@@ -58,74 +60,81 @@ public class TeacherSubscriptionPaymentService
                 PlanNameSnapshot = plan.Name,
                 AmountSnapshot = plan.Price,
                 Status = "Pending"
-            });
+            }, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Adds a new Pending proof receipt. Older attempts are kept.
     /// </summary>
-    public long SubmitReceipt(
+    public async Task<long> SubmitReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSubscriptionPaymentId,
         byte[] imageData,
         string imageContentType,
-        string originalFileName)
+        string originalFileName,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        if (imageData is null || imageData.Length == 0)
-        {
-            throw new ArgumentException("Receipt image is required.", nameof(imageData));
-        }
+
+        ProcessedReceiptImage processedImage = ReceiptImageProcessor.Process(imageData, imageContentType, originalFileName);
 
         TeacherSubscriptionPayment? payment =
-            TeacherSubscriptionPayment.GetById(connectionFactory, teacherSubscriptionPaymentId);
+            await TeacherSubscriptionPayment.GetByIdAsync(connectionFactory, teacherSubscriptionPaymentId, cancellationToken: cancellationToken);
         if (payment is null || payment.Status != "Pending")
         {
             throw new InvalidOperationException("Receipts can only be submitted for a Pending payment.");
         }
 
-        bool pendingExists = TeacherSubscriptionPaymentReceipt.GetAll(connectionFactory).Any(receipt =>
-            receipt.TeacherSubscriptionPaymentId == teacherSubscriptionPaymentId &&
-            receipt.Status == "Pending");
-        if (pendingExists)
+        TeacherSubscriptionPaymentReceipt? pendingReceipt =
+            await TeacherSubscriptionPaymentReceipt.GetPendingByTeacherSubscriptionPaymentIdAsync(
+                connectionFactory,
+                teacherSubscriptionPaymentId,
+                cancellationToken: cancellationToken);
+        if (pendingReceipt is not null)
         {
             throw new InvalidOperationException("A receipt is already waiting for review.");
         }
 
-        ValidateReceiptMetadata(imageContentType, originalFileName);
-
-        return TeacherSubscriptionPaymentReceipt.Insert(
-            connectionFactory,
-            new TeacherSubscriptionPaymentReceipt
-            {
-                TeacherSubscriptionPaymentId = teacherSubscriptionPaymentId,
-                ImageData = imageData,
-                ImageContentType = imageContentType.Trim(),
-                OriginalFileName = originalFileName.Trim(),
-                Status = "Pending"
-            });
+        try
+        {
+            return await TeacherSubscriptionPaymentReceipt.InsertAsync(
+                connectionFactory,
+                new TeacherSubscriptionPaymentReceipt
+                {
+                    TeacherSubscriptionPaymentId = teacherSubscriptionPaymentId,
+                    ImageData = processedImage.ImageData,
+                    ImageContentType = processedImage.ImageContentType,
+                    OriginalFileName = processedImage.OriginalFileName,
+                    Status = "Pending"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("A receipt is already waiting for review.", exception);
+        }
     }
 
     /// <summary>
     /// Reviews a pending receipt. Acceptance confirms the payment and activates a Pending subscription.
     /// The image becomes eligible for deletion seven days after review.
     /// </summary>
-    public bool ReviewReceipt(
+    public async Task<bool> ReviewReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long receiptId,
         long reviewerPersonId,
         bool accept,
-        string? reviewNotes = null)
+        string? reviewNotes = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, reviewerPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can review subscription receipts.");
         }
 
         TeacherSubscriptionPaymentReceipt? receipt =
-            TeacherSubscriptionPaymentReceipt.GetById(connectionFactory, receiptId);
+            await TeacherSubscriptionPaymentReceipt.GetByIdAsync(connectionFactory, receiptId, cancellationToken: cancellationToken);
         if (receipt is null)
         {
             return false;
@@ -136,92 +145,101 @@ public class TeacherSubscriptionPaymentService
             throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
         }
 
-        Person? reviewer = Person.GetById(connectionFactory, reviewerPersonId);
+        Person? reviewer = await Person.GetByIdAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken);
         if (reviewer is null)
         {
             throw new InvalidOperationException("The reviewer does not exist.");
         }
 
-        if (reviewNotes is not null && reviewNotes.Length > 1000)
-        {
-            throw new ArgumentException("Review notes must be 1000 characters or fewer.", nameof(reviewNotes));
-        }
+        string? cleanNotes = InputValidator.OptionalText(reviewNotes, nameof(reviewNotes), 1000);
 
-        DateTime reviewedAt = DateTime.UtcNow;
-        receipt.Status = accept ? "Accepted" : "Rejected";
-        receipt.ReviewedByPersonId = reviewerPersonId;
-        receipt.ReviewerNameSnapshot = reviewer.FullName;
-        receipt.ReviewedAt = reviewedAt;
-        receipt.ReviewNotes = string.IsNullOrWhiteSpace(reviewNotes) ? null : reviewNotes.Trim();
-        receipt.ImageDeleteAfter = reviewedAt.AddDays(7);
-        TeacherSubscriptionPaymentReceipt.Update(connectionFactory, receipt);
-
-        TeacherSubscriptionPayment? payment =
-            TeacherSubscriptionPayment.GetById(connectionFactory, receipt.TeacherSubscriptionPaymentId);
-        if (payment is not null && payment.Status == "Pending")
+        try
         {
-            if (accept)
+            await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+            TeacherSubscriptionPaymentReceipt? currentReceipt =
+                await TeacherSubscriptionPaymentReceipt.GetByIdAsync(transaction, receiptId, cancellationToken: cancellationToken);
+            if (currentReceipt is null)
             {
-                payment.Status = "Confirmed";
-                payment.ConfirmedAt = reviewedAt;
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
             }
 
-            TeacherSubscriptionPayment.Update(connectionFactory, payment);
-
-            if (accept && payment.TeacherSubscriptionId is not null)
+            if (currentReceipt.Status != "Pending")
             {
-                ActivatePendingSubscription(connectionFactory, payment.TeacherSubscriptionId.Value);
+                throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
             }
-        }
 
-        return true;
+            DateTime reviewedAt = DateTime.UtcNow;
+            currentReceipt.Status = accept ? "Accepted" : "Rejected";
+            currentReceipt.ReviewedByPersonId = reviewerPersonId;
+            currentReceipt.ReviewerNameSnapshot = reviewer.FullName;
+            currentReceipt.ReviewedAt = reviewedAt;
+            currentReceipt.ReviewNotes = cleanNotes;
+            currentReceipt.ImageDeleteAfter = reviewedAt.AddDays(7);
+            await TeacherSubscriptionPaymentReceipt.UpdateAsync(transaction, currentReceipt, cancellationToken: cancellationToken);
+
+            TeacherSubscriptionPayment? payment =
+                await TeacherSubscriptionPayment.GetByIdAsync(transaction, currentReceipt.TeacherSubscriptionPaymentId, cancellationToken: cancellationToken);
+            if (payment is not null && payment.Status == "Pending")
+            {
+                if (accept)
+                {
+                    payment.Status = "Confirmed";
+                    payment.ConfirmedAt = reviewedAt;
+                }
+
+                await TeacherSubscriptionPayment.UpdateAsync(transaction, payment, cancellationToken: cancellationToken);
+
+                if (accept && payment.TeacherSubscriptionId is not null)
+                {
+                    await ActivatePendingSubscriptionAsync(transaction, payment.TeacherSubscriptionId.Value, cancellationToken);
+                }
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("The TeacherSpace already has an Active subscription.", exception);
+        }
     }
 
-    public List<TeacherSubscriptionPaymentReceipt> GetReceipts(
+    public async Task<List<TeacherSubscriptionPaymentReceipt>> GetReceiptsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSubscriptionPaymentId)
+        long teacherSubscriptionPaymentId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return TeacherSubscriptionPaymentReceipt.GetAll(connectionFactory)
-            .Where(receipt => receipt.TeacherSubscriptionPaymentId == teacherSubscriptionPaymentId)
-            .OrderByDescending(receipt => receipt.SubmittedAt)
-            .ToList();
+        return await TeacherSubscriptionPaymentReceipt.GetByTeacherSubscriptionPaymentIdAsync(
+            connectionFactory,
+            teacherSubscriptionPaymentId,
+            cancellationToken: cancellationToken);
     }
 
-    private static void ActivatePendingSubscription(
-        DatabaseConnectionFactory connectionFactory,
-        long teacherSubscriptionId)
+    private static async Task ActivatePendingSubscriptionAsync(
+        DatabaseTransaction transaction,
+        long teacherSubscriptionId,
+        CancellationToken cancellationToken = default)
     {
         TeacherSubscription? subscription =
-            TeacherSubscription.GetById(connectionFactory, teacherSubscriptionId);
+            await TeacherSubscription.GetByIdAsync(transaction, teacherSubscriptionId, cancellationToken: cancellationToken);
         if (subscription is null || subscription.Status != "Pending")
         {
             return;
         }
 
-        bool otherActive = TeacherSubscription.GetAll(connectionFactory).Any(item =>
-            item.TeacherSpaceId == subscription.TeacherSpaceId &&
-            item.Status == "Active" &&
-            item.TeacherSubscriptionId != subscription.TeacherSubscriptionId);
-        if (otherActive)
+        TeacherSubscription? otherActive = await TeacherSubscription.GetActiveByTeacherSpaceIdExcludingAsync(
+            transaction,
+            subscription.TeacherSpaceId,
+            subscription.TeacherSubscriptionId,
+            cancellationToken: cancellationToken);
+        if (otherActive is not null)
         {
             throw new InvalidOperationException("The TeacherSpace already has an Active subscription.");
         }
 
         subscription.Status = "Active";
-        TeacherSubscription.Update(connectionFactory, subscription);
-    }
-
-    private static void ValidateReceiptMetadata(string imageContentType, string originalFileName)
-    {
-        if (string.IsNullOrWhiteSpace(imageContentType) || imageContentType.Trim().Length > 100)
-        {
-            throw new ArgumentException("Image content type is required and must be 100 characters or fewer.", nameof(imageContentType));
-        }
-
-        if (string.IsNullOrWhiteSpace(originalFileName) || originalFileName.Trim().Length > 255)
-        {
-            throw new ArgumentException("Original file name is required and must be 255 characters or fewer.", nameof(originalFileName));
-        }
+        await TeacherSubscription.UpdateAsync(transaction, subscription, cancellationToken: cancellationToken);
     }
 }

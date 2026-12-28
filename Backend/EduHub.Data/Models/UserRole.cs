@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -21,57 +21,130 @@ public class UserRole
     /// <summary>
     /// Returns all rows from dbo.UserRoles ordered by primary key.
     /// </summary>
-    public static List<UserRole> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<UserRole>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<UserRole>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<UserRole>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT UserRoleId, UserAccountId, RoleId, AssignedAt, AssignedByPersonId
             FROM dbo.UserRoles
             ORDER BY UserRoleId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<UserRole> items = new List<UserRole>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapUserRole(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static UserRole? GetById(DatabaseConnectionFactory connectionFactory, long userRoleId)
+    public static async Task<UserRole?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long userRoleId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, userRoleId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<UserRole?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long userRoleId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, userRoleId, cancellationToken);
+    }
+
+    private static async Task<UserRole?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long userRoleId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT UserRoleId, UserAccountId, RoleId, AssignedAt, AssignedByPersonId
             FROM dbo.UserRoles
             WHERE UserRoleId = @UserRoleId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@UserRoleId", SqlDbType.BigInt, userRoleId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapUserRole(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.UserRoles and returns the generated UserRoleId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, UserRole entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        UserRole entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        UserRole entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        UserRole entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -80,27 +153,51 @@ public class UserRole
             OUTPUT INSERTED.UserRoleId
             VALUES (@UserAccountId, @RoleId, @AssignedByPersonId);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@UserAccountId", SqlDbType.BigInt, entity.UserAccountId);
         AddParameter(command, "@RoleId", SqlDbType.BigInt, entity.RoleId);
         AddParameter(command, "@AssignedByPersonId", SqlDbType.BigInt, entity.AssignedByPersonId);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, UserRole entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        UserRole entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        UserRole entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        UserRole entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -112,35 +209,142 @@ public class UserRole
             AssignedByPersonId = @AssignedByPersonId
             WHERE UserRoleId = @UserRoleId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@UserAccountId", SqlDbType.BigInt, entity.UserAccountId);
         AddParameter(command, "@RoleId", SqlDbType.BigInt, entity.RoleId);
         AddParameter(command, "@AssignedAt", SqlDbType.DateTime2, entity.AssignedAt);
         AddParameter(command, "@AssignedByPersonId", SqlDbType.BigInt, entity.AssignedByPersonId);
         AddParameter(command, "@UserRoleId", SqlDbType.BigInt, entity.UserRoleId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long userRoleId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long userRoleId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, userRoleId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long userRoleId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, userRoleId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long userRoleId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.UserRoles
             WHERE UserRoleId = @UserRoleId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@UserRoleId", SqlDbType.BigInt, userRoleId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByUserAccountId query.
+    /// </summary>
+    public static async Task<List<UserRole>> GetByUserAccountIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long userAccountId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT UserRoleId, UserAccountId, RoleId, AssignedAt, AssignedByPersonId
+            FROM dbo.UserRoles
+            WHERE UserAccountId = @UserAccountId
+            ORDER BY UserRoleId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@UserAccountId", SqlDbType.BigInt, userAccountId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<UserRole> items = new List<UserRole>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapUserRole(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the GetByRoleId query.
+    /// </summary>
+    public static async Task<List<UserRole>> GetByRoleIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long roleId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT UserRoleId, UserAccountId, RoleId, AssignedAt, AssignedByPersonId
+            FROM dbo.UserRoles
+            WHERE RoleId = @RoleId
+            ORDER BY UserRoleId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@RoleId", SqlDbType.BigInt, roleId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<UserRole> items = new List<UserRole>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(MapUserRole(reader));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Runs the Exists query.
+    /// </summary>
+    public static async Task<bool> ExistsAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long userAccountId,
+        long roleId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT CASE WHEN EXISTS (
+                SELECT 1
+                FROM dbo.UserRoles
+                WHERE UserAccountId = @UserAccountId AND RoleId = @RoleId
+            ) THEN 1 ELSE 0 END;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@UserAccountId", SqlDbType.BigInt, userAccountId);
+        AddParameter(command, "@RoleId", SqlDbType.BigInt, roleId);
+
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is not null && result != DBNull.Value && Convert.ToInt32(result) == 1;
     }
 
     private static UserRole MapUserRole(SqlDataReader reader)

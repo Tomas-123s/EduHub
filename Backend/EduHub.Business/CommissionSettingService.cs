@@ -22,75 +22,96 @@ public class CommissionSettingService
     /// <summary>
     /// Returns the current commission setting for a course, or null when none exists.
     /// </summary>
-    public CourseCommissionSetting? GetCurrent(
+    public async Task<CourseCommissionSetting?> GetCurrentAsync(
         DatabaseConnectionFactory connectionFactory,
-        long courseId)
+        long courseId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return CourseCommissionSetting.GetAll(connectionFactory)
-            .FirstOrDefault(setting => setting.CourseId == courseId && setting.EffectiveTo is null);
+        return await CourseCommissionSetting.GetCurrentByCourseIdAsync(
+            connectionFactory,
+            courseId,
+            cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Closes the current setting and saves a new one. Existing snapshots are never changed.
     /// </summary>
-    public long Configure(
+    public async Task<long> ConfigureAsync(
         DatabaseConnectionFactory connectionFactory,
         long courseId,
         string commissionType,
         decimal commissionValue,
         long configuredByPersonId,
-        DateTime effectiveFrom)
+        DateTime effectiveFrom,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, configuredByPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, configuredByPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can configure course commissions.");
         }
 
-        ValidateCommission(commissionType, commissionValue);
+        string cleanCommissionType = ValidateCommission(commissionType, commissionValue);
 
-        Course? course = Course.GetById(connectionFactory, courseId);
+        Course? course = await Course.GetByIdAsync(connectionFactory, courseId, cancellationToken: cancellationToken);
         if (course is null)
         {
             throw new InvalidOperationException("The course does not exist.");
         }
 
-        if (Person.GetById(connectionFactory, configuredByPersonId) is null)
+        if (await Person.GetByIdAsync(connectionFactory, configuredByPersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The configuring person does not exist.");
         }
 
         DateTime start = effectiveFrom.ToUniversalTime();
-        CourseCommissionSetting? current = GetCurrent(connectionFactory, courseId);
-        if (current is not null)
+
+        try
         {
-            if (start <= current.EffectiveFrom)
+            await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+            CourseCommissionSetting? current = await CourseCommissionSetting.GetCurrentByCourseIdAsync(
+                transaction,
+                courseId,
+                cancellationToken: cancellationToken);
+            if (current is not null)
             {
-                throw new ArgumentException(
-                    "The new setting must start after the current setting's EffectiveFrom.",
-                    nameof(effectiveFrom));
+                if (start <= current.EffectiveFrom)
+                {
+                    throw new ArgumentException(
+                        "The new setting must start after the current setting's EffectiveFrom.",
+                        nameof(effectiveFrom));
+                }
+
+                current.EffectiveTo = start;
+                await CourseCommissionSetting.UpdateAsync(transaction, current, cancellationToken: cancellationToken);
             }
 
-            current.EffectiveTo = start;
-            CourseCommissionSetting.Update(connectionFactory, current);
-        }
+            long settingId = await CourseCommissionSetting.InsertAsync(
+                transaction,
+                new CourseCommissionSetting
+                {
+                    CourseId = courseId,
+                    CourseIdSnapshot = course.CourseId,
+                    CourseTitleSnapshot = course.Title,
+                    TeacherSpaceIdSnapshot = course.TeacherSpaceId,
+                    CommissionType = cleanCommissionType,
+                    CommissionValue = commissionValue,
+                    EffectiveFrom = start,
+                    EffectiveTo = null,
+                    ConfiguredByPersonId = configuredByPersonId
+                }, cancellationToken: cancellationToken);
 
-        return CourseCommissionSetting.Insert(
-            connectionFactory,
-            new CourseCommissionSetting
-            {
-                CourseId = courseId,
-                CourseIdSnapshot = course.CourseId,
-                CourseTitleSnapshot = course.Title,
-                TeacherSpaceIdSnapshot = course.TeacherSpaceId,
-                CommissionType = commissionType,
-                CommissionValue = commissionValue,
-                EffectiveFrom = start,
-                EffectiveTo = null,
-                ConfiguredByPersonId = configuredByPersonId
-            });
+            await transaction.CommitAsync(cancellationToken);
+            return settingId;
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "The course commission setting changed at the same time. Reload and try again.",
+                exception);
+        }
     }
 
     /// <summary>
@@ -101,14 +122,14 @@ public class CommissionSettingService
         decimal commissionValue,
         decimal originalCoursePrice)
     {
-        ValidateCommission(commissionType, commissionValue);
+        string cleanCommissionType = ValidateCommission(commissionType, commissionValue);
 
         if (originalCoursePrice < 0)
         {
             throw new ArgumentException("Original course price cannot be negative.", nameof(originalCoursePrice));
         }
 
-        if (commissionType == "Percentage")
+        if (cleanCommissionType == "Percentage")
         {
             return decimal.Round(
                 originalCoursePrice * commissionValue / 100m,
@@ -123,47 +144,69 @@ public class CommissionSettingService
     /// Records the lifetime commission snapshot for a student's first enrollment in a course.
     /// Returns the existing snapshot id without creating another row when already counted.
     /// </summary>
-    public long RecordFirstEnrollment(
+    public async Task<long> RecordFirstEnrollmentAsync(
         DatabaseConnectionFactory connectionFactory,
-        long courseEnrollmentId)
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        CourseEnrollment? enrollment = CourseEnrollment.GetById(connectionFactory, courseEnrollmentId);
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        long result = await RecordFirstEnrollmentAsync(transaction, courseEnrollmentId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    /// <summary>
+    /// Records the lifetime commission snapshot inside an existing transaction.
+    /// </summary>
+    public async Task<long> RecordFirstEnrollmentAsync(
+        DatabaseTransaction transaction,
+        long courseEnrollmentId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        CourseEnrollment? enrollment = await CourseEnrollment.GetByIdAsync(transaction, courseEnrollmentId, cancellationToken: cancellationToken);
         if (enrollment is null)
         {
             throw new InvalidOperationException("The course enrollment does not exist.");
         }
 
-        Course? course = Course.GetById(connectionFactory, enrollment.CourseId);
+        Course? course = await Course.GetByIdAsync(transaction, enrollment.CourseId, cancellationToken: cancellationToken);
         if (course is null)
         {
             throw new InvalidOperationException("The enrolled course does not exist.");
         }
 
-        SpaceMember? member = SpaceMember.GetById(connectionFactory, enrollment.SpaceMemberId);
+        SpaceMember? member = await SpaceMember.GetByIdAsync(transaction, enrollment.SpaceMemberId, cancellationToken: cancellationToken);
         if (member is null)
         {
             throw new InvalidOperationException("The enrollment membership does not exist.");
         }
 
-        CourseCommissionStudent? existing = CourseCommissionStudent.GetAll(connectionFactory)
-            .FirstOrDefault(item =>
-                item.CourseIdSnapshot == course.CourseId &&
-                item.StudentPersonId == member.PersonId);
+        CourseCommissionStudent? existing = await CourseCommissionStudent.GetByCourseAndStudentAsync(
+            transaction,
+            course.CourseId,
+            member.PersonId,
+            cancellationToken: cancellationToken);
         if (existing is not null)
         {
             return existing.CourseCommissionStudentId;
         }
 
-        CourseCommissionSetting? setting = GetCurrent(connectionFactory, course.CourseId);
+        CourseCommissionSetting? setting = await CourseCommissionSetting.GetCurrentByCourseIdAsync(
+            transaction,
+            course.CourseId,
+            cancellationToken: cancellationToken);
         if (setting is null)
         {
             throw new InvalidOperationException("The course has no current commission setting.");
         }
 
-        Person? student = Person.GetById(connectionFactory, member.PersonId);
-        if (student is null || StudentProfile.GetById(connectionFactory, member.PersonId) is null)
+        Person? student = await Person.GetByIdAsync(transaction, member.PersonId, cancellationToken: cancellationToken);
+        if (student is null ||
+            await StudentProfile.GetByIdAsync(transaction, member.PersonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The enrolled person is not a valid student.");
         }
@@ -173,45 +216,59 @@ public class CommissionSettingService
             setting.CommissionValue,
             course.OriginalPrice);
 
-        return CourseCommissionStudent.Insert(
-            connectionFactory,
-            new CourseCommissionStudent
+        try
+        {
+            return await CourseCommissionStudent.InsertAsync(
+                transaction,
+                new CourseCommissionStudent
+                {
+                    CourseId = course.CourseId,
+                    CourseIdSnapshot = course.CourseId,
+                    CourseTitleSnapshot = course.Title,
+                    StudentPersonId = student.PersonId,
+                    StudentNameSnapshot = student.FullName,
+                    StudentPhoneSnapshot = student.Phone,
+                    FirstCourseEnrollmentId = enrollment.CourseEnrollmentId,
+                    FirstCourseEnrollmentIdSnapshot = enrollment.CourseEnrollmentId,
+                    FirstEnrolledAt = enrollment.EnrolledAt,
+                    CourseCommissionSettingId = setting.CourseCommissionSettingId,
+                    CommissionTypeSnapshot = setting.CommissionType,
+                    CommissionValueSnapshot = setting.CommissionValue,
+                    OriginalCoursePriceSnapshot = course.OriginalPrice,
+                    CommissionAmountSnapshot = commissionAmount,
+                    MonthlyCourseDueId = null
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            CourseCommissionStudent? raced = await CourseCommissionStudent.GetByCourseAndStudentAsync(
+                transaction,
+                course.CourseId,
+                member.PersonId,
+                cancellationToken: cancellationToken);
+            if (raced is not null)
             {
-                CourseId = course.CourseId,
-                CourseIdSnapshot = course.CourseId,
-                CourseTitleSnapshot = course.Title,
-                StudentPersonId = student.PersonId,
-                StudentNameSnapshot = student.FullName,
-                StudentPhoneSnapshot = student.Phone,
-                FirstCourseEnrollmentId = enrollment.CourseEnrollmentId,
-                FirstCourseEnrollmentIdSnapshot = enrollment.CourseEnrollmentId,
-                FirstEnrolledAt = enrollment.EnrolledAt,
-                CourseCommissionSettingId = setting.CourseCommissionSettingId,
-                CommissionTypeSnapshot = setting.CommissionType,
-                CommissionValueSnapshot = setting.CommissionValue,
-                OriginalCoursePriceSnapshot = course.OriginalPrice,
-                CommissionAmountSnapshot = commissionAmount,
-                MonthlyCourseDueId = null
-            });
+                return raced.CourseCommissionStudentId;
+            }
+
+            throw new InvalidOperationException("The first enrollment commission snapshot already exists.", exception);
+        }
     }
 
-    private static void ValidateCommission(string commissionType, decimal commissionValue)
+    private static string ValidateCommission(string commissionType, decimal commissionValue)
     {
-        if (!CommissionTypes.Contains(commissionType))
-        {
-            throw new ArgumentException(
-                "Commission type must be Percentage or FixedPerStudent.",
-                nameof(commissionType));
-        }
+        string cleanCommissionType = InputValidator.RequireChoice(
+            commissionType,
+            CommissionTypes,
+            nameof(commissionType));
 
-        if (commissionValue < 0)
-        {
-            throw new ArgumentException("Commission value cannot be negative.", nameof(commissionValue));
-        }
+        InputValidator.RequireNonNegative(commissionValue, nameof(commissionValue));
 
-        if (commissionType == "Percentage" && commissionValue > 100)
+        if (cleanCommissionType == "Percentage" && commissionValue > 100)
         {
             throw new ArgumentException("Percentage commission cannot exceed 100.", nameof(commissionValue));
         }
+
+        return cleanCommissionType;
     }
 }

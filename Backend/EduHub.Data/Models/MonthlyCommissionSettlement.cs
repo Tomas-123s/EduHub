@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data;
 
 namespace EduHub.Data.Models;
@@ -23,57 +23,130 @@ public class MonthlyCommissionSettlement
     /// <summary>
     /// Returns all rows from dbo.MonthlyCommissionSettlements ordered by primary key.
     /// </summary>
-    public static List<MonthlyCommissionSettlement> GetAll(DatabaseConnectionFactory connectionFactory)
+    public static async Task<List<MonthlyCommissionSettlement>> GetAllAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetAllCoreAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetAll inside an existing database transaction.
+    /// </summary>
+    public static async Task<List<MonthlyCommissionSettlement>> GetAllAsync(
+        DatabaseTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetAllCoreAsync(transaction.Connection, transaction.Transaction, cancellationToken);
+    }
+
+    private static async Task<List<MonthlyCommissionSettlement>> GetAllCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT MonthlyCommissionSettlementId, MonthlyCommissionStatementId, AmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.MonthlyCommissionSettlements
             ORDER BY MonthlyCommissionSettlementId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
-        using SqlDataReader reader = command.ExecuteReader();
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
 
         List<MonthlyCommissionSettlement> items = new List<MonthlyCommissionSettlement>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             items.Add(MapMonthlyCommissionSettlement(reader));
         }
 
         return items;
+    
     }
 
     /// <summary>
     /// Returns one row by primary key, or null when no row exists.
     /// </summary>
-    public static MonthlyCommissionSettlement? GetById(DatabaseConnectionFactory connectionFactory, long monthlyCommissionSettlementId)
+    public static async Task<MonthlyCommissionSettlement?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long monthlyCommissionSettlementId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await GetByIdCoreAsync(connection, null, monthlyCommissionSettlementId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs GetById inside an existing database transaction.
+    /// </summary>
+    public static async Task<MonthlyCommissionSettlement?> GetByIdAsync(
+        DatabaseTransaction transaction,
+        long monthlyCommissionSettlementId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await GetByIdCoreAsync(transaction.Connection, transaction.Transaction, monthlyCommissionSettlementId, cancellationToken);
+    }
+
+    private static async Task<MonthlyCommissionSettlement?> GetByIdCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long monthlyCommissionSettlementId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             SELECT MonthlyCommissionSettlementId, MonthlyCommissionStatementId, AmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.MonthlyCommissionSettlements
             WHERE MonthlyCommissionSettlementId = @MonthlyCommissionSettlementId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@MonthlyCommissionSettlementId", SqlDbType.BigInt, monthlyCommissionSettlementId);
 
-        using SqlDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
         return MapMonthlyCommissionSettlement(reader);
+    
     }
 
     /// <summary>
     /// Inserts a new row into dbo.MonthlyCommissionSettlements and returns the generated MonthlyCommissionSettlementId.
     /// </summary>
-    public static long Insert(DatabaseConnectionFactory connectionFactory, MonthlyCommissionSettlement entity)
+    public static async Task<long> InsertAsync(
+        DatabaseConnectionFactory connectionFactory,
+        MonthlyCommissionSettlement entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await InsertCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Insert inside an existing database transaction.
+    /// </summary>
+    public static async Task<long> InsertAsync(
+        DatabaseTransaction transaction,
+        MonthlyCommissionSettlement entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await InsertCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<long> InsertCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        MonthlyCommissionSettlement entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -82,28 +155,52 @@ public class MonthlyCommissionSettlement
             OUTPUT INSERTED.MonthlyCommissionSettlementId
             VALUES (@MonthlyCommissionStatementId, @AmountSnapshot, @Status, @ConfirmedAt);";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@MonthlyCommissionStatementId", SqlDbType.BigInt, entity.MonthlyCommissionStatementId);
         AddParameter(command, "@AmountSnapshot", SqlDbType.Decimal, entity.AmountSnapshot, precision: 12, scale: 2);
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@ConfirmedAt", SqlDbType.DateTime2, entity.ConfirmedAt);
 
-        object? result = command.ExecuteScalar();
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
         {
             throw new InvalidOperationException("Inserting the row did not return an identity value.");
         }
 
         return Convert.ToInt64(result);
+    
     }
 
     /// <summary>
     /// Updates an existing row by primary key.
     /// </summary>
-    public static bool Update(DatabaseConnectionFactory connectionFactory, MonthlyCommissionSettlement entity)
+    public static async Task<bool> UpdateAsync(
+        DatabaseConnectionFactory connectionFactory,
+        MonthlyCommissionSettlement entity, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await UpdateCoreAsync(connection, null, entity, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Update inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> UpdateAsync(
+        DatabaseTransaction transaction,
+        MonthlyCommissionSettlement entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await UpdateCoreAsync(transaction.Connection, transaction.Transaction, entity, cancellationToken);
+    }
+
+    private static async Task<bool> UpdateCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        MonthlyCommissionSettlement entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -115,35 +212,114 @@ public class MonthlyCommissionSettlement
             ConfirmedAt = @ConfirmedAt
             WHERE MonthlyCommissionSettlementId = @MonthlyCommissionSettlementId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@MonthlyCommissionStatementId", SqlDbType.BigInt, entity.MonthlyCommissionStatementId);
         AddParameter(command, "@AmountSnapshot", SqlDbType.Decimal, entity.AmountSnapshot, precision: 12, scale: 2);
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@ConfirmedAt", SqlDbType.DateTime2, entity.ConfirmedAt);
         AddParameter(command, "@MonthlyCommissionSettlementId", SqlDbType.BigInt, entity.MonthlyCommissionSettlementId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
     }
 
     /// <summary>
     /// Deletes one row by primary key.
     /// </summary>
-    public static bool Delete(DatabaseConnectionFactory connectionFactory, long monthlyCommissionSettlementId)
+    public static async Task<bool> DeleteAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long monthlyCommissionSettlementId, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        return await DeleteCoreAsync(connection, null, monthlyCommissionSettlementId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Delete inside an existing database transaction.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(
+        DatabaseTransaction transaction,
+        long monthlyCommissionSettlementId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return await DeleteCoreAsync(transaction.Connection, transaction.Transaction, monthlyCommissionSettlementId, cancellationToken);
+    }
+
+    private static async Task<bool> DeleteCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        long monthlyCommissionSettlementId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
             DELETE FROM dbo.MonthlyCommissionSettlements
             WHERE MonthlyCommissionSettlementId = @MonthlyCommissionSettlementId;";
 
-        using SqlConnection connection = connectionFactory.CreateConnection();
-        connection.Open();
 
-        using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@MonthlyCommissionSettlementId", SqlDbType.BigInt, monthlyCommissionSettlementId);
 
-        return command.ExecuteNonQuery() > 0;
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    
+    }
+
+    /// <summary>
+    /// Runs the GetByStatementId query.
+    /// </summary>
+    public static async Task<MonthlyCommissionSettlement?> GetByStatementIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long monthlyCommissionStatementId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT MonthlyCommissionSettlementId, MonthlyCommissionStatementId, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            FROM dbo.MonthlyCommissionSettlements
+            WHERE MonthlyCommissionStatementId = @MonthlyCommissionStatementId
+            ORDER BY MonthlyCommissionSettlementId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@MonthlyCommissionStatementId", SqlDbType.BigInt, monthlyCommissionStatementId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapMonthlyCommissionSettlement(reader);
+    }
+
+    /// <summary>
+    /// Runs the GetByStatementId query.
+    /// </summary>
+    public static async Task<MonthlyCommissionSettlement?> GetByStatementIdAsync(
+        DatabaseTransaction transaction,
+        long monthlyCommissionStatementId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            SELECT MonthlyCommissionSettlementId, MonthlyCommissionStatementId, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            FROM dbo.MonthlyCommissionSettlements
+            WHERE MonthlyCommissionStatementId = @MonthlyCommissionStatementId
+            ORDER BY MonthlyCommissionSettlementId DESC;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@MonthlyCommissionStatementId", SqlDbType.BigInt, monthlyCommissionStatementId);
+
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return MapMonthlyCommissionSettlement(reader);
     }
 
     private static MonthlyCommissionSettlement MapMonthlyCommissionSettlement(SqlDataReader reader)

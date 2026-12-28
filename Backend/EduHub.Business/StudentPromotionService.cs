@@ -12,34 +12,31 @@ public class StudentPromotionService
     /// Promotes a student once for an academic year when a qualifying confirmed
     /// preservation record exists for a TeacherSpace the student belongs to.
     /// </summary>
-    public long Promote(
+    public async Task<long> PromoteAsync(
         DatabaseConnectionFactory connectionFactory,
         long studentPersonId,
         long academicYearId,
         long qualifyingPreservationRecordId,
-        string changeReason)
+        string changeReason,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        string cleanReason = changeReason?.Trim() ?? string.Empty;
-        if (cleanReason.Length == 0 || cleanReason.Length > 200)
-        {
-            throw new ArgumentException("Change reason is required and must be 200 characters or fewer.", nameof(changeReason));
-        }
+        string cleanReason = InputValidator.RequireText(changeReason, nameof(changeReason), 200);
 
-        StudentProfile? profile = StudentProfile.GetById(connectionFactory, studentPersonId);
+        StudentProfile? profile = await StudentProfile.GetByIdAsync(connectionFactory, studentPersonId, cancellationToken: cancellationToken);
         if (profile is null)
         {
             throw new InvalidOperationException("The student profile does not exist.");
         }
 
-        if (AcademicYear.GetById(connectionFactory, academicYearId) is null)
+        if (await AcademicYear.GetByIdAsync(connectionFactory, academicYearId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The academic year does not exist.");
         }
 
         SpacePreservationRecord? preservation =
-            SpacePreservationRecord.GetById(connectionFactory, qualifyingPreservationRecordId);
+            await SpacePreservationRecord.GetByIdAsync(connectionFactory, qualifyingPreservationRecordId, cancellationToken: cancellationToken);
         if (preservation is null ||
             preservation.Status != "Confirmed" ||
             preservation.AcademicYearId != academicYearId)
@@ -53,60 +50,86 @@ public class StudentPromotionService
             throw new InvalidOperationException("The qualifying preservation record has no current TeacherSpace.");
         }
 
-        bool belongsToSpace = SpaceMember.GetAll(connectionFactory).Any(member =>
-            member.TeacherSpaceId == preservation.TeacherSpaceId.Value &&
-            member.PersonId == studentPersonId);
-        if (!belongsToSpace)
+        try
         {
-            throw new InvalidOperationException(
-                "The student does not belong to the TeacherSpace of the qualifying preservation record.");
-        }
+            await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
 
-        bool alreadyPromoted = StudentStudyYearHistory.GetAll(connectionFactory).Any(history =>
-            history.StudentPersonId == studentPersonId &&
-            history.AcademicYearId == academicYearId);
-        if (alreadyPromoted)
-        {
-            throw new InvalidOperationException("This student was already promoted for the academic year.");
-        }
-
-        StudyYear? currentYear = StudyYear.GetById(connectionFactory, profile.CurrentStudyYearId);
-        if (currentYear is null)
-        {
-            throw new InvalidOperationException("The student's current study year does not exist.");
-        }
-
-        byte? nextStudyYearId = currentYear.NextStudyYearId;
-
-        long historyId = StudentStudyYearHistory.Insert(
-            connectionFactory,
-            new StudentStudyYearHistory
+            List<SpaceMember> spaceMemberships = await SpaceMember.GetByTeacherSpaceAndPersonIdAsync(
+                transaction,
+                preservation.TeacherSpaceId.Value,
+                studentPersonId,
+                cancellationToken: cancellationToken);
+            if (spaceMemberships.Count == 0)
             {
-                StudentPersonId = studentPersonId,
-                AcademicYearId = academicYearId,
-                FromStudyYearId = currentYear.StudyYearId,
-                ToStudyYearId = nextStudyYearId,
-                QualifyingPreservationRecordId = qualifyingPreservationRecordId,
-                ChangeReason = cleanReason
-            });
+                throw new InvalidOperationException(
+                    "The student does not belong to the TeacherSpace of the qualifying preservation record.");
+            }
 
-        if (nextStudyYearId is not null)
-        {
-            profile.CurrentStudyYearId = nextStudyYearId.Value;
-            StudentProfile.Update(connectionFactory, profile);
+            List<StudentStudyYearHistory> history = await StudentStudyYearHistory.GetByPersonIdAsync(
+                transaction,
+                studentPersonId,
+                cancellationToken: cancellationToken);
+            if (history.Any(item => item.AcademicYearId == academicYearId))
+            {
+                throw new InvalidOperationException("This student was already promoted for the academic year.");
+            }
+
+            StudentProfile? currentProfile = await StudentProfile.GetByIdAsync(
+                transaction,
+                studentPersonId,
+                cancellationToken: cancellationToken);
+            if (currentProfile is null)
+            {
+                throw new InvalidOperationException("The student profile does not exist.");
+            }
+
+            StudyYear? currentYear = await StudyYear.GetByIdAsync(
+                transaction,
+                currentProfile.CurrentStudyYearId,
+                cancellationToken: cancellationToken);
+            if (currentYear is null)
+            {
+                throw new InvalidOperationException("The student's current study year does not exist.");
+            }
+
+            byte? nextStudyYearId = currentYear.NextStudyYearId;
+
+            long historyId = await StudentStudyYearHistory.InsertAsync(
+                transaction,
+                new StudentStudyYearHistory
+                {
+                    StudentPersonId = studentPersonId,
+                    AcademicYearId = academicYearId,
+                    FromStudyYearId = currentYear.StudyYearId,
+                    ToStudyYearId = nextStudyYearId,
+                    QualifyingPreservationRecordId = qualifyingPreservationRecordId,
+                    ChangeReason = cleanReason
+                }, cancellationToken: cancellationToken);
+
+            if (nextStudyYearId is not null)
+            {
+                currentProfile.CurrentStudyYearId = nextStudyYearId.Value;
+                await StudentProfile.UpdateAsync(transaction, currentProfile, cancellationToken: cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return historyId;
         }
-
-        return historyId;
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("This student was already promoted for the academic year.", exception);
+        }
     }
 
-    public List<StudentStudyYearHistory> GetHistory(
+    public async Task<List<StudentStudyYearHistory>> GetHistoryAsync(
         DatabaseConnectionFactory connectionFactory,
-        long studentPersonId)
+        long studentPersonId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return StudentStudyYearHistory.GetAll(connectionFactory)
-            .Where(history => history.StudentPersonId == studentPersonId)
-            .OrderByDescending(history => history.ChangedAt)
-            .ToList();
+        return await StudentStudyYearHistory.GetByPersonIdAsync(
+            connectionFactory,
+            studentPersonId,
+            cancellationToken: cancellationToken);
     }
 }

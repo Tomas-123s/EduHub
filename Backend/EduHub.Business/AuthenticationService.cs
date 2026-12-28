@@ -21,10 +21,11 @@ public class AuthenticationService
     /// Returns the account when the phone, password, and Active status are valid.
     /// Returns null for any failed login, without revealing which check failed.
     /// </summary>
-    public UserAccount? Login(
+    public async Task<UserAccount?> LoginAsync(
         DatabaseConnectionFactory connectionFactory,
         string loginPhone,
-        string password)
+        string password,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -34,7 +35,7 @@ public class AuthenticationService
         }
 
         string normalizedPhone = loginPhone.Trim();
-        UserAccount? account = UserAccount.GetByLoginPhone(connectionFactory, normalizedPhone);
+        UserAccount? account = await UserAccount.GetByLoginPhoneAsync(connectionFactory, normalizedPhone, cancellationToken: cancellationToken);
         if (account is null)
         {
             return null;
@@ -51,12 +52,12 @@ public class AuthenticationService
             return null;
         }
 
-        if (!UserAccount.UpdateLastLogin(connectionFactory, account.UserAccountId))
+        if (!await UserAccount.UpdateLastLoginAsync(connectionFactory, account.UserAccountId, cancellationToken: cancellationToken))
         {
             throw new InvalidOperationException("The account existed but its last login time could not be updated.");
         }
 
         // Read the account again so LastLoginAt reflects the value stored by SQL Server.
-        return UserAccount.GetByLoginPhone(connectionFactory, normalizedPhone) ?? account;
+        return await UserAccount.GetByLoginPhoneAsync(connectionFactory, normalizedPhone, cancellationToken: cancellationToken) ?? account;
     }
 }

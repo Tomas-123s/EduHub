@@ -19,15 +19,16 @@ public class PreservationService
     /// <summary>
     /// Creates the annual preservation requirement for a space with frozen price/grace snapshots.
     /// </summary>
-    public long CreateRecord(
+    public async Task<long> CreateRecordAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,
-        long academicYearId)
+        long academicYearId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSpace? space = TeacherSpace.GetById(connectionFactory, teacherSpaceId);
-        AcademicYear? academicYear = AcademicYear.GetById(connectionFactory, academicYearId);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
+        AcademicYear? academicYear = await AcademicYear.GetByIdAsync(connectionFactory, academicYearId, cancellationToken: cancellationToken);
         if (space is null || academicYear is null)
         {
             throw new InvalidOperationException("The TeacherSpace or academic year does not exist.");
@@ -39,16 +40,19 @@ public class PreservationService
                 "Preservation must be active with a configured price for this academic year.");
         }
 
-        Person? teacher = Person.GetById(connectionFactory, space.OwnerPersonId);
+        Person? teacher = await Person.GetByIdAsync(connectionFactory, space.OwnerPersonId, cancellationToken: cancellationToken);
         if (teacher is null)
         {
             throw new InvalidOperationException("The TeacherSpace owner does not exist.");
         }
 
-        bool exists = SpacePreservationRecord.GetAll(connectionFactory).Any(record =>
-            record.TeacherSpaceIdSnapshot == teacherSpaceId &&
-            record.AcademicYearId == academicYearId);
-        if (exists)
+        SpacePreservationRecord? existing =
+            await SpacePreservationRecord.GetByTeacherSpaceAndAcademicYearAsync(
+                connectionFactory,
+                teacherSpaceId,
+                academicYearId,
+                cancellationToken: cancellationToken);
+        if (existing is not null)
         {
             throw new InvalidOperationException("A preservation record already exists for this space and academic year.");
         }
@@ -56,94 +60,119 @@ public class PreservationService
         DateTime graceEndsAt = academicYear.EndDate.Date
             .AddDays(academicYear.PreservationGracePeriodDays);
 
-        return SpacePreservationRecord.Insert(
-            connectionFactory,
-            new SpacePreservationRecord
-            {
-                TeacherSpaceId = space.TeacherSpaceId,
-                TeacherSpaceIdSnapshot = space.TeacherSpaceId,
-                TeacherSpaceNameSnapshot = space.Name,
-                TeacherPersonIdSnapshot = teacher.PersonId,
-                TeacherNameSnapshot = teacher.FullName,
-                TeacherPhoneSnapshot = teacher.Phone,
-                AcademicYearId = academicYear.AcademicYearId,
-                PreservationPriceSnapshot = academicYear.PreservationPrice.Value,
-                GracePeriodDaysSnapshot = academicYear.PreservationGracePeriodDays,
-                GraceEndsAt = graceEndsAt,
-                Status = "Required"
-            });
+        try
+        {
+            return await SpacePreservationRecord.InsertAsync(
+                connectionFactory,
+                new SpacePreservationRecord
+                {
+                    TeacherSpaceId = space.TeacherSpaceId,
+                    TeacherSpaceIdSnapshot = space.TeacherSpaceId,
+                    TeacherSpaceNameSnapshot = space.Name,
+                    TeacherPersonIdSnapshot = teacher.PersonId,
+                    TeacherNameSnapshot = teacher.FullName,
+                    TeacherPhoneSnapshot = teacher.Phone,
+                    AcademicYearId = academicYear.AcademicYearId,
+                    PreservationPriceSnapshot = academicYear.PreservationPrice.Value,
+                    GracePeriodDaysSnapshot = academicYear.PreservationGracePeriodDays,
+                    GraceEndsAt = graceEndsAt,
+                    Status = "Required"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException(
+                "A preservation record already exists for this space and academic year.",
+                exception);
+        }
     }
 
     /// <summary>
     /// Submits a new proof image for a preservation record. Older attempts remain stored.
     /// </summary>
-    public long SubmitReceipt(
+    public async Task<long> SubmitReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long spacePreservationRecordId,
         byte[] imageData,
         string imageContentType,
-        string originalFileName)
+        string originalFileName,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (imageData is null || imageData.Length == 0)
-        {
-            throw new ArgumentException("Receipt image is required.", nameof(imageData));
-        }
+        ProcessedReceiptImage processedImage = ReceiptImageProcessor.Process(imageData, imageContentType, originalFileName);
 
         SpacePreservationRecord? record =
-            SpacePreservationRecord.GetById(connectionFactory, spacePreservationRecordId);
+            await SpacePreservationRecord.GetByIdAsync(connectionFactory, spacePreservationRecordId, cancellationToken: cancellationToken);
         if (record is null || record.Status == "Confirmed" || record.Status == "EligibleForDeletion")
         {
             throw new InvalidOperationException("Proofs cannot be submitted for this preservation status.");
         }
 
-        bool pendingExists = PreservationReceiptSubmission.GetAll(connectionFactory).Any(receipt =>
-            receipt.SpacePreservationRecordId == spacePreservationRecordId &&
-            receipt.Status == "Pending");
-        if (pendingExists)
+        PreservationReceiptSubmission? pendingReceipt =
+            await PreservationReceiptSubmission.GetPendingByRecordIdAsync(
+                connectionFactory,
+                spacePreservationRecordId,
+                cancellationToken: cancellationToken);
+        if (pendingReceipt is not null)
         {
             throw new InvalidOperationException("A receipt is already waiting for review.");
         }
 
-        ValidateReceiptMetadata(imageContentType, originalFileName);
-
-        long receiptId = PreservationReceiptSubmission.Insert(
-            connectionFactory,
-            new PreservationReceiptSubmission
+        try
+        {
+            await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+            SpacePreservationRecord? currentRecord =
+                await SpacePreservationRecord.GetByIdAsync(transaction, spacePreservationRecordId, cancellationToken: cancellationToken);
+            if (currentRecord is null || currentRecord.Status == "Confirmed" || currentRecord.Status == "EligibleForDeletion")
             {
-                SpacePreservationRecordId = spacePreservationRecordId,
-                ImageData = imageData,
-                ImageContentType = imageContentType.Trim(),
-                OriginalFileName = originalFileName.Trim(),
-                Status = "Pending"
-            });
+                throw new InvalidOperationException("Proofs cannot be submitted for this preservation status.");
+            }
 
-        record.Status = "PendingReview";
-        SpacePreservationRecord.Update(connectionFactory, record);
-        return receiptId;
+            long receiptId = await PreservationReceiptSubmission.InsertAsync(
+                transaction,
+                new PreservationReceiptSubmission
+                {
+                    SpacePreservationRecordId = spacePreservationRecordId,
+                    ImageData = processedImage.ImageData,
+                    ImageContentType = processedImage.ImageContentType,
+                    OriginalFileName = processedImage.OriginalFileName,
+                    Status = "Pending"
+                }, cancellationToken: cancellationToken);
+
+            currentRecord.Status = "PendingReview";
+            await SpacePreservationRecord.UpdateAsync(transaction, currentRecord, cancellationToken: cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+            return receiptId;
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("A receipt is already waiting for review.", exception);
+        }
     }
 
     /// <summary>
     /// Reviews a preservation proof. Acceptance confirms preservation; rejection returns the
     /// record to Required or Overdue based on its grace deadline.
     /// </summary>
-    public bool ReviewReceipt(
+    public async Task<bool> ReviewReceiptAsync(
         DatabaseConnectionFactory connectionFactory,
         long receiptId,
         long reviewerPersonId,
         bool accept,
-        string? reviewNotes = null)
+        string? reviewNotes = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        if (!_authorizationService.IsPlatformAdmin(connectionFactory, reviewerPersonId))
+        if (!await _authorizationService.IsPlatformAdminAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken))
         {
             throw new UnauthorizedAccessException("Only PlatformAdmin can review preservation receipts.");
         }
 
         PreservationReceiptSubmission? receipt =
-            PreservationReceiptSubmission.GetById(connectionFactory, receiptId);
+            await PreservationReceiptSubmission.GetByIdAsync(connectionFactory, receiptId, cancellationToken: cancellationToken);
         if (receipt is null)
         {
             return false;
@@ -154,61 +183,72 @@ public class PreservationService
             throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
         }
 
-        Person? reviewer = Person.GetById(connectionFactory, reviewerPersonId);
+        Person? reviewer = await Person.GetByIdAsync(connectionFactory, reviewerPersonId, cancellationToken: cancellationToken);
         if (reviewer is null)
         {
             throw new InvalidOperationException("The reviewer does not exist.");
         }
 
-        if (reviewNotes is not null && reviewNotes.Length > 1000)
+        string? cleanNotes = InputValidator.OptionalText(reviewNotes, nameof(reviewNotes), 1000);
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        PreservationReceiptSubmission? currentReceipt =
+            await PreservationReceiptSubmission.GetByIdAsync(transaction, receiptId, cancellationToken: cancellationToken);
+        if (currentReceipt is null)
         {
-            throw new ArgumentException("Review notes must be 1000 characters or fewer.", nameof(reviewNotes));
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        if (currentReceipt.Status != "Pending")
+        {
+            throw new InvalidOperationException("Only a Pending receipt can be reviewed.");
         }
 
         DateTime reviewedAt = DateTime.UtcNow;
-        string? cleanNotes = string.IsNullOrWhiteSpace(reviewNotes) ? null : reviewNotes.Trim();
+        currentReceipt.Status = accept ? "Accepted" : "Rejected";
+        currentReceipt.ReviewedByPersonId = reviewerPersonId;
+        currentReceipt.ReviewerNameSnapshot = reviewer.FullName;
+        currentReceipt.ReviewedAt = reviewedAt;
+        currentReceipt.ReviewNotes = cleanNotes;
+        currentReceipt.ImageDeleteAfter = reviewedAt.AddDays(7);
+        await PreservationReceiptSubmission.UpdateAsync(transaction, currentReceipt, cancellationToken: cancellationToken);
 
-        receipt.Status = accept ? "Accepted" : "Rejected";
-        receipt.ReviewedByPersonId = reviewerPersonId;
-        receipt.ReviewerNameSnapshot = reviewer.FullName;
-        receipt.ReviewedAt = reviewedAt;
-        receipt.ReviewNotes = cleanNotes;
-        receipt.ImageDeleteAfter = reviewedAt.AddDays(7);
-        PreservationReceiptSubmission.Update(connectionFactory, receipt);
-
-        SpacePreservationRecord? record =
-            SpacePreservationRecord.GetById(connectionFactory, receipt.SpacePreservationRecordId);
-        if (record is not null)
+        SpacePreservationRecord? currentRecord =
+            await SpacePreservationRecord.GetByIdAsync(transaction, currentReceipt.SpacePreservationRecordId, cancellationToken: cancellationToken);
+        if (currentRecord is not null)
         {
             if (accept)
             {
-                record.Status = "Confirmed";
-                record.ConfirmedAt = reviewedAt;
+                currentRecord.Status = "Confirmed";
+                currentRecord.ConfirmedAt = reviewedAt;
             }
             else
             {
-                record.Status = reviewedAt > record.GraceEndsAt ? "EligibleForDeletion" : "Required";
-                record.ConfirmedAt = null;
+                currentRecord.Status = reviewedAt > currentRecord.GraceEndsAt ? "EligibleForDeletion" : "Required";
+                currentRecord.ConfirmedAt = null;
             }
 
-            SpacePreservationRecord.Update(connectionFactory, record);
+            await SpacePreservationRecord.UpdateAsync(transaction, currentRecord, cancellationToken: cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
     /// <summary>
     /// Marks a Required record Overdue after its grace deadline. Never deletes space data.
     /// </summary>
-    public bool RefreshOverdueStatus(
+    public async Task<bool> RefreshOverdueStatusAsync(
         DatabaseConnectionFactory connectionFactory,
         long spacePreservationRecordId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         SpacePreservationRecord? record =
-            SpacePreservationRecord.GetById(connectionFactory, spacePreservationRecordId);
+            await SpacePreservationRecord.GetByIdAsync(connectionFactory, spacePreservationRecordId, cancellationToken: cancellationToken);
         if (record is null || record.Status != "Required")
         {
             return false;
@@ -221,22 +261,23 @@ public class PreservationService
         }
 
         record.Status = "Overdue";
-        return SpacePreservationRecord.Update(connectionFactory, record);
+        return await SpacePreservationRecord.UpdateAsync(connectionFactory, record, cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// After the preservation grace period has ended without confirmation, marks the
     /// record EligibleForDeletion. Actual cleanup is a separate reviewed process.
     /// </summary>
-    public bool MarkEligibleForDeletionIfNeeded(
+    public async Task<bool> MarkEligibleForDeletionIfNeededAsync(
         DatabaseConnectionFactory connectionFactory,
         long spacePreservationRecordId,
-        DateTime? atUtc = null)
+        DateTime? atUtc = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         SpacePreservationRecord? record =
-            SpacePreservationRecord.GetById(connectionFactory, spacePreservationRecordId);
+            await SpacePreservationRecord.GetByIdAsync(connectionFactory, spacePreservationRecordId, cancellationToken: cancellationToken);
         if (record is null ||
             (record.Status != "Required" && record.Status != "Overdue"))
         {
@@ -250,41 +291,30 @@ public class PreservationService
         }
 
         record.Status = "EligibleForDeletion";
-        return SpacePreservationRecord.Update(connectionFactory, record);
+        return await SpacePreservationRecord.UpdateAsync(connectionFactory, record, cancellationToken: cancellationToken);
     }
 
-    public List<SpacePreservationRecord> GetBySpace(
+    public async Task<List<SpacePreservationRecord>> GetBySpaceAsync(
         DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId)
+        long teacherSpaceId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return SpacePreservationRecord.GetAll(connectionFactory)
-            .Where(record => record.TeacherSpaceIdSnapshot == teacherSpaceId)
-            .OrderByDescending(record => record.CreatedAt)
-            .ToList();
+        return await SpacePreservationRecord.GetByTeacherSpaceIdAsync(
+            connectionFactory,
+            teacherSpaceId,
+            cancellationToken: cancellationToken);
     }
 
-    public List<PreservationReceiptSubmission> GetReceipts(
+    public async Task<List<PreservationReceiptSubmission>> GetReceiptsAsync(
         DatabaseConnectionFactory connectionFactory,
-        long spacePreservationRecordId)
+        long spacePreservationRecordId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return PreservationReceiptSubmission.GetAll(connectionFactory)
-            .Where(receipt => receipt.SpacePreservationRecordId == spacePreservationRecordId)
-            .OrderByDescending(receipt => receipt.SubmittedAt)
-            .ToList();
-    }
-
-    private static void ValidateReceiptMetadata(string imageContentType, string originalFileName)
-    {
-        if (string.IsNullOrWhiteSpace(imageContentType) || imageContentType.Trim().Length > 100)
-        {
-            throw new ArgumentException("Image content type is required and must be 100 characters or fewer.", nameof(imageContentType));
-        }
-
-        if (string.IsNullOrWhiteSpace(originalFileName) || originalFileName.Trim().Length > 255)
-        {
-            throw new ArgumentException("Original file name is required and must be 255 characters or fewer.", nameof(originalFileName));
-        }
+        return await PreservationReceiptSubmission.GetByRecordIdAsync(
+            connectionFactory,
+            spacePreservationRecordId,
+            cancellationToken: cancellationToken);
     }
 }
