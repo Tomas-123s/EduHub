@@ -33,7 +33,7 @@ public class JwtTokenService
                 "Jwt:SigningKey must be configured with at least 32 characters using User Secrets or environment variables.");
         }
 
-        int expiryMinutes = _settings.ExpiryMinutes > 0 ? _settings.ExpiryMinutes : 120;
+        int expiryMinutes = _settings.ExpiryMinutes > 0 ? _settings.ExpiryMinutes : 15;
         DateTime expiresAtUtc = DateTime.UtcNow.AddMinutes(expiryMinutes);
 
         List<Claim> claims = new List<Claim>

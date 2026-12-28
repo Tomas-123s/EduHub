@@ -30,6 +30,7 @@ builder.Services.AddSingleton<JwtTokenService>();
 // Business layer services.
 builder.Services.AddSingleton<PasswordService>();
 builder.Services.AddScoped<AuthenticationService>();
+builder.Services.AddScoped<RefreshTokenService>();
 builder.Services.AddScoped<AuthorizationService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<RoleManagementService>();

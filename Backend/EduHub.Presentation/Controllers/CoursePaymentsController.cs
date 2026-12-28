@@ -35,6 +35,13 @@ public class CoursePaymentsController : ControllerBase
         [FromBody] CreateCoursePaymentRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureEnrollmentSelfOrPermissionAsync(
+            _connectionFactory,
+            request.CourseEnrollmentId,
+            User.GetPersonId(),
+            SpacePermissions.PaymentsReview,
+            cancellationToken);
+
         long paymentId = await _paymentService.CreatePaymentAsync(
             _connectionFactory,
             request.CourseEnrollmentId,
@@ -52,10 +59,19 @@ public class CoursePaymentsController : ControllerBase
         [FromBody] ConfirmOfflineCashRequest request,
         CancellationToken cancellationToken)
     {
+        long actorPersonId = User.GetPersonId();
+        await _accessHelper.EnsurePaymentAccessAsync(
+            _connectionFactory,
+            coursePaymentId,
+            actorPersonId,
+            SpacePermissions.PaymentsReview,
+            allowStudentSelf: false,
+            cancellationToken);
+
         bool confirmed = await _paymentService.ConfirmOfflineCashAsync(
             _connectionFactory,
             coursePaymentId,
-            User.GetPersonId(),
+            actorPersonId,
             request.Notes,
             cancellationToken);
 
@@ -69,6 +85,14 @@ public class CoursePaymentsController : ControllerBase
         IFormFile file,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsurePaymentAccessAsync(
+            _connectionFactory,
+            coursePaymentId,
+            User.GetPersonId(),
+            SpacePermissions.PaymentsReview,
+            allowStudentSelf: true,
+            cancellationToken);
+
         byte[] bytes = await FormFileHelper.ReadBytesAsync(file, ReceiptImageProcessor.MaxInputBytes, cancellationToken);
         long receiptId = await _paymentService.SubmitReceiptAsync(
             _connectionFactory,
@@ -87,10 +111,18 @@ public class CoursePaymentsController : ControllerBase
         [FromBody] ReviewReceiptRequest request,
         CancellationToken cancellationToken)
     {
+        long actorPersonId = User.GetPersonId();
+        await _accessHelper.EnsurePaymentReceiptAccessAsync(
+            _connectionFactory,
+            receiptId,
+            actorPersonId,
+            SpacePermissions.PaymentsReview,
+            cancellationToken);
+
         bool reviewed = await _paymentService.ReviewReceiptAsync(
             _connectionFactory,
             receiptId,
-            User.GetPersonId(),
+            actorPersonId,
             request.Accept,
             request.ReviewNotes,
             cancellationToken);
@@ -103,6 +135,14 @@ public class CoursePaymentsController : ControllerBase
         long coursePaymentId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsurePaymentAccessAsync(
+            _connectionFactory,
+            coursePaymentId,
+            User.GetPersonId(),
+            SpacePermissions.PaymentsReview,
+            allowStudentSelf: true,
+            cancellationToken);
+
         List<CoursePaymentReceipt> receipts = await _paymentService.GetReceiptsAsync(
             _connectionFactory,
             coursePaymentId,
@@ -130,7 +170,9 @@ public class CoursePaymentsController : ControllerBase
         long teacherSpaceId,
         CancellationToken cancellationToken)
     {
-        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        await _accessHelper.EnsureSpacePermissionAsync(
+            _connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.DiscountsManage, cancellationToken);
+
         return Ok(await _discountService.GetBySpaceAsync(_connectionFactory, teacherSpaceId, cancellationToken));
     }
 
@@ -139,7 +181,8 @@ public class CoursePaymentsController : ControllerBase
         [FromBody] CreateDiscountRequest request,
         CancellationToken cancellationToken)
     {
-        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, request.TeacherSpaceId, User.GetPersonId(), cancellationToken);
+        await _accessHelper.EnsureSpacePermissionAsync(
+            _connectionFactory, request.TeacherSpaceId, User.GetPersonId(), SpacePermissions.DiscountsManage, cancellationToken);
 
         long discountId = await _discountService.CreateAsync(
             _connectionFactory,
@@ -161,6 +204,9 @@ public class CoursePaymentsController : ControllerBase
         [FromBody] UpdateDiscountRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureDiscountAccessAsync(
+            _connectionFactory, discountId, User.GetPersonId(), SpacePermissions.DiscountsManage, cancellationToken);
+
         bool updated = await _discountService.UpdateAsync(
             _connectionFactory,
             discountId,
@@ -181,6 +227,9 @@ public class CoursePaymentsController : ControllerBase
         [FromBody] SetActiveRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureDiscountAccessAsync(
+            _connectionFactory, discountId, User.GetPersonId(), SpacePermissions.DiscountsManage, cancellationToken);
+
         bool updated = await _discountService.SetActiveAsync(
             _connectionFactory,
             discountId,
@@ -196,6 +245,9 @@ public class CoursePaymentsController : ControllerBase
         long courseId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureDiscountAccessAsync(
+            _connectionFactory, discountId, User.GetPersonId(), SpacePermissions.DiscountsManage, cancellationToken);
+
         bool added = await _discountService.AddCourseAsync(_connectionFactory, discountId, courseId, cancellationToken);
         return added ? NoContent() : BadRequest(new { error = "Course could not be added to discount." });
     }
@@ -206,6 +258,9 @@ public class CoursePaymentsController : ControllerBase
         long courseId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureDiscountAccessAsync(
+            _connectionFactory, discountId, User.GetPersonId(), SpacePermissions.DiscountsManage, cancellationToken);
+
         bool removed = await _discountService.RemoveCourseAsync(_connectionFactory, discountId, courseId, cancellationToken);
         return removed ? NoContent() : NotFound(new { error = "Discount course mapping not found." });
     }

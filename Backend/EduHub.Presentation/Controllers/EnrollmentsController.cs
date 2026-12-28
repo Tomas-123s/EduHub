@@ -2,6 +2,7 @@ using EduHub.Business;
 using EduHub.Data;
 using EduHub.Data.Models;
 using EduHub.Presentation.DTOs;
+using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,13 +15,16 @@ public class EnrollmentsController : ControllerBase
 {
     private readonly DatabaseConnectionFactory _connectionFactory;
     private readonly EnrollmentService _enrollmentService;
+    private readonly ApiAccessHelper _accessHelper;
 
     public EnrollmentsController(
         DatabaseConnectionFactory connectionFactory,
-        EnrollmentService enrollmentService)
+        EnrollmentService enrollmentService,
+        ApiAccessHelper accessHelper)
     {
         _connectionFactory = connectionFactory;
         _enrollmentService = enrollmentService;
+        _accessHelper = accessHelper;
     }
 
     [HttpPost]
@@ -28,6 +32,13 @@ public class EnrollmentsController : ControllerBase
         [FromBody] CreateEnrollmentRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureSpaceMemberSelfOrPermissionAsync(
+            _connectionFactory,
+            request.SpaceMemberId,
+            User.GetPersonId(),
+            SpacePermissions.EnrollmentsManage,
+            cancellationToken);
+
         long enrollmentId = await _enrollmentService.EnrollAsync(
             _connectionFactory,
             request.CourseId,
@@ -44,6 +55,13 @@ public class EnrollmentsController : ControllerBase
         [FromQuery] long spaceMemberId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureSpaceMemberSelfOrPermissionAsync(
+            _connectionFactory,
+            spaceMemberId,
+            User.GetPersonId(),
+            SpacePermissions.EnrollmentsManage,
+            cancellationToken);
+
         CourseEnrollment? enrollment = await _enrollmentService.GetActiveEnrollmentAsync(
             _connectionFactory,
             courseId,
@@ -60,6 +78,13 @@ public class EnrollmentsController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        await _accessHelper.EnsureSpaceMemberSelfOrPermissionAsync(
+            _connectionFactory,
+            spaceMemberId,
+            User.GetPersonId(),
+            SpacePermissions.EnrollmentsManage,
+            cancellationToken);
+
         return Ok(await _enrollmentService.GetPageBySpaceMemberIdAsync(
             _connectionFactory,
             spaceMemberId,
@@ -71,6 +96,13 @@ public class EnrollmentsController : ControllerBase
     [HttpPost("{courseEnrollmentId:long}/cancel")]
     public async Task<IActionResult> Cancel(long courseEnrollmentId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureEnrollmentSelfOrPermissionAsync(
+            _connectionFactory,
+            courseEnrollmentId,
+            User.GetPersonId(),
+            SpacePermissions.EnrollmentsManage,
+            cancellationToken);
+
         bool updated = await _enrollmentService.CancelAsync(_connectionFactory, courseEnrollmentId, cancellationToken);
         return updated ? NoContent() : NotFound(new { error = "Enrollment not found." });
     }
@@ -78,6 +110,16 @@ public class EnrollmentsController : ControllerBase
     [HttpPost("{courseEnrollmentId:long}/complete")]
     public async Task<IActionResult> Complete(long courseEnrollmentId, CancellationToken cancellationToken)
     {
+        CourseEnrollment enrollment = await CourseEnrollment.GetByIdAsync(_connectionFactory, courseEnrollmentId, cancellationToken)
+            ?? throw new KeyNotFoundException("Enrollment not found.");
+
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory,
+            enrollment.CourseId,
+            User.GetPersonId(),
+            SpacePermissions.EnrollmentsManage,
+            cancellationToken);
+
         bool updated = await _enrollmentService.CompleteAsync(_connectionFactory, courseEnrollmentId, cancellationToken);
         return updated ? NoContent() : NotFound(new { error = "Enrollment not found." });
     }

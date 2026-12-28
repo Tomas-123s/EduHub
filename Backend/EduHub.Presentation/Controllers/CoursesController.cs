@@ -41,6 +41,12 @@ public class CoursesController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        if (!publishedOnly)
+        {
+            await _accessHelper.EnsureSpacePermissionAsync(
+                _connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+        }
+
         return Ok(await _courseService.GetPageBySpaceAsync(
             _connectionFactory,
             teacherSpaceId,
@@ -55,7 +61,8 @@ public class CoursesController : ControllerBase
         [FromBody] CreateCourseRequest request,
         CancellationToken cancellationToken)
     {
-        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, request.TeacherSpaceId, User.GetPersonId(), cancellationToken);
+        await _accessHelper.EnsureSpacePermissionAsync(
+            _connectionFactory, request.TeacherSpaceId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
 
         long courseId = await _courseService.CreateAsync(
             _connectionFactory,
@@ -75,6 +82,9 @@ public class CoursesController : ControllerBase
         [FromBody] UpdateCourseRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, courseId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+
         bool updated = await _courseService.UpdateAsync(
             _connectionFactory,
             courseId,
@@ -92,6 +102,9 @@ public class CoursesController : ControllerBase
         [FromBody] SetPublishedRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, courseId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+
         bool updated = await _courseService.SetPublishedAsync(
             _connectionFactory,
             courseId,
@@ -104,6 +117,9 @@ public class CoursesController : ControllerBase
     [HttpDelete("{courseId:long}")]
     public async Task<IActionResult> SoftDelete(long courseId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, courseId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+
         bool deleted = await _courseService.SoftDeleteAsync(_connectionFactory, courseId, cancellationToken);
         return deleted ? NoContent() : NotFound(new { error = "Course not found." });
     }
@@ -120,6 +136,9 @@ public class CoursesController : ControllerBase
         byte studyYearId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, courseId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+
         bool added = await _courseService.AddStudyYearAsync(_connectionFactory, courseId, studyYearId, cancellationToken);
         return added ? NoContent() : BadRequest(new { error = "Study year could not be added." });
     }
@@ -130,6 +149,9 @@ public class CoursesController : ControllerBase
         byte studyYearId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, courseId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+
         bool removed = await _courseService.RemoveStudyYearAsync(_connectionFactory, courseId, studyYearId, cancellationToken);
         return removed ? NoContent() : NotFound(new { error = "Course study year mapping not found." });
     }
@@ -146,6 +168,9 @@ public class CoursesController : ControllerBase
         [FromBody] CreateSectionRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, courseId, User.GetPersonId(), SpacePermissions.ContentManage, cancellationToken);
+
         long sectionId = await _contentService.AddSectionAsync(
             _connectionFactory,
             courseId,
@@ -163,6 +188,9 @@ public class CoursesController : ControllerBase
         [FromBody] CreateSectionRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureSectionAccessAsync(
+            _connectionFactory, courseSectionId, User.GetPersonId(), SpacePermissions.ContentManage, cancellationToken);
+
         bool updated = await _contentService.UpdateSectionAsync(
             _connectionFactory,
             courseSectionId,
@@ -186,6 +214,9 @@ public class CoursesController : ControllerBase
         [FromBody] CreateLessonRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureSectionAccessAsync(
+            _connectionFactory, courseSectionId, User.GetPersonId(), SpacePermissions.ContentManage, cancellationToken);
+
         long lessonId = await _contentService.AddLessonAsync(
             _connectionFactory,
             courseSectionId,
@@ -205,6 +236,9 @@ public class CoursesController : ControllerBase
         [FromBody] UpdateLessonRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureLessonAccessAsync(
+            _connectionFactory, lessonId, User.GetPersonId(), SpacePermissions.ContentManage, cancellationToken);
+
         bool updated = await _contentService.UpdateLessonAsync(
             _connectionFactory,
             lessonId,
@@ -223,6 +257,9 @@ public class CoursesController : ControllerBase
         [FromBody] SetPublishedRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureLessonAccessAsync(
+            _connectionFactory, lessonId, User.GetPersonId(), SpacePermissions.ContentManage, cancellationToken);
+
         bool updated = await _contentService.SetLessonPublishedAsync(
             _connectionFactory,
             lessonId,
@@ -235,6 +272,9 @@ public class CoursesController : ControllerBase
     [HttpGet("lessons/{lessonId:long}/videos")]
     public async Task<ActionResult<List<Video>>> GetVideos(long lessonId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureLessonAccessAsync(
+            _connectionFactory, lessonId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         return Ok(await _videoService.GetByLessonAsync(_connectionFactory, lessonId, cancellationToken));
     }
 
@@ -244,6 +284,9 @@ public class CoursesController : ControllerBase
         [FromBody] CreateVideoRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureLessonAccessAsync(
+            _connectionFactory, lessonId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         long videoId = await _videoService.CreateAsync(
             _connectionFactory,
             lessonId,
@@ -260,6 +303,9 @@ public class CoursesController : ControllerBase
         [FromBody] SetProviderVideoIdRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureVideoAccessAsync(
+            _connectionFactory, videoId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         bool updated = await _videoService.SetProviderVideoIdAsync(
             _connectionFactory,
             videoId,
@@ -275,6 +321,9 @@ public class CoursesController : ControllerBase
         [FromBody] UpdateVideoStatusRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureVideoAccessAsync(
+            _connectionFactory, videoId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         bool updated = await _videoService.UpdateProcessingStatusAsync(
             _connectionFactory,
             videoId,
@@ -288,6 +337,9 @@ public class CoursesController : ControllerBase
     [HttpPost("videos/{videoId:long}/request-delete")]
     public async Task<IActionResult> RequestVideoDelete(long videoId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureVideoAccessAsync(
+            _connectionFactory, videoId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         bool updated = await _videoService.RequestDeletionAsync(_connectionFactory, videoId, cancellationToken);
         return updated ? NoContent() : NotFound(new { error = "Video not found." });
     }
@@ -298,6 +350,9 @@ public class CoursesController : ControllerBase
         [FromBody] RecordVideoDeleteFailureRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureVideoAccessAsync(
+            _connectionFactory, videoId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         bool updated = await _videoService.RecordDeleteFailureAsync(
             _connectionFactory,
             videoId,
@@ -310,6 +365,9 @@ public class CoursesController : ControllerBase
     [HttpPost("videos/{videoId:long}/confirm-deleted")]
     public async Task<IActionResult> ConfirmVideoDeleted(long videoId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureVideoAccessAsync(
+            _connectionFactory, videoId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
+
         bool updated = await _videoService.ConfirmDeletedAsync(_connectionFactory, videoId, cancellationToken);
         return updated ? NoContent() : NotFound(new { error = "Video not found." });
     }

@@ -32,7 +32,7 @@ public class SpaceMembersController : ControllerBase
         long teacherSpaceId,
         CancellationToken cancellationToken)
     {
-        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        await _accessHelper.EnsureSpacePermissionAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.MembersManage, cancellationToken);
         return Ok(await _membershipService.GetMembersAsync(_connectionFactory, teacherSpaceId, cancellationToken));
     }
 
@@ -63,7 +63,7 @@ public class SpaceMembersController : ControllerBase
         [FromBody] AddSpaceMemberRequest request,
         CancellationToken cancellationToken)
     {
-        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        await _accessHelper.EnsureSpacePermissionAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.MembersManage, cancellationToken);
 
         long memberId = await _membershipService.AddMemberAsync(
             _connectionFactory,
@@ -82,7 +82,7 @@ public class SpaceMembersController : ControllerBase
         [FromBody] EndSpaceMemberRequest request,
         CancellationToken cancellationToken)
     {
-        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        await _accessHelper.EnsureSpacePermissionAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.MembersManage, cancellationToken);
 
         bool ended = await _membershipService.EndMembershipAsync(
             _connectionFactory,

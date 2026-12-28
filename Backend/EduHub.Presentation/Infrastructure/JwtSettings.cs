@@ -14,5 +14,7 @@ public class JwtSettings
 
     public string SigningKey { get; set; } = string.Empty;
 
-    public int ExpiryMinutes { get; set; } = 120;
+    public int ExpiryMinutes { get; set; } = 15;
+
+    public int RefreshTokenExpiryDays { get; set; } = 7;
 }

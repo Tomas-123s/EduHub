@@ -13,8 +13,14 @@ public record LoginRequest(string Phone, string Password);
 public record AuthResponse(
     string Token,
     DateTime ExpiresAtUtc,
+    string RefreshToken,
+    DateTime RefreshTokenExpiresAtUtc,
     AccountResponse Account,
     List<string> GlobalRoles);
+
+public record RefreshTokenRequest(string RefreshToken);
+
+public record LogoutRequest(string RefreshToken);
 
 public record AccountResponse(
     long UserAccountId,

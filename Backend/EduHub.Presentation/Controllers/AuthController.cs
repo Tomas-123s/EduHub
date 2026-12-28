@@ -5,6 +5,7 @@ using EduHub.Presentation.DTOs;
 using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace EduHub.Presentation.Controllers;
 
@@ -16,7 +17,9 @@ public class AuthController : ControllerBase
     private readonly AccountService _accountService;
     private readonly AuthenticationService _authenticationService;
     private readonly RoleManagementService _roleManagementService;
+    private readonly RefreshTokenService _refreshTokenService;
     private readonly JwtTokenService _jwtTokenService;
+    private readonly JwtSettings _jwtSettings;
     private readonly ApiAccessHelper _accessHelper;
 
     public AuthController(
@@ -24,14 +27,18 @@ public class AuthController : ControllerBase
         AccountService accountService,
         AuthenticationService authenticationService,
         RoleManagementService roleManagementService,
+        RefreshTokenService refreshTokenService,
         JwtTokenService jwtTokenService,
+        IOptions<JwtSettings> jwtOptions,
         ApiAccessHelper accessHelper)
     {
         _connectionFactory = connectionFactory;
         _accountService = accountService;
         _authenticationService = authenticationService;
         _roleManagementService = roleManagementService;
+        _refreshTokenService = refreshTokenService;
         _jwtTokenService = jwtTokenService;
+        _jwtSettings = jwtOptions.Value;
         _accessHelper = accessHelper;
     }
 
@@ -56,13 +63,20 @@ public class AuthController : ControllerBase
             account.UserAccountId,
             cancellationToken);
 
-        (string token, DateTime expiresAtUtc) = _jwtTokenService.CreateToken(account, globalRoles);
+        (string accessToken, DateTime accessExpiresAtUtc) = _jwtTokenService.CreateToken(account, globalRoles);
+        (string refreshToken, DateTime refreshExpiresAtUtc) = await _refreshTokenService.IssueAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            _jwtSettings.RefreshTokenExpiryDays,
+            cancellationToken);
 
         return StatusCode(
             StatusCodes.Status201Created,
             new AuthResponse(
-                token,
-                expiresAtUtc,
+                accessToken,
+                accessExpiresAtUtc,
+                refreshToken,
+                refreshExpiresAtUtc,
                 ToAccountResponse(account),
                 globalRoles.Select(r => r.Name).ToList()));
     }
@@ -89,13 +103,69 @@ public class AuthController : ControllerBase
             account.UserAccountId,
             cancellationToken);
 
-        (string token, DateTime expiresAtUtc) = _jwtTokenService.CreateToken(account, globalRoles);
+        (string accessToken, DateTime accessExpiresAtUtc) = _jwtTokenService.CreateToken(account, globalRoles);
+        (string refreshToken, DateTime refreshExpiresAtUtc) = await _refreshTokenService.IssueAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            _jwtSettings.RefreshTokenExpiryDays,
+            cancellationToken);
 
         return Ok(new AuthResponse(
-            token,
-            expiresAtUtc,
+            accessToken,
+            accessExpiresAtUtc,
+            refreshToken,
+            refreshExpiresAtUtc,
             ToAccountResponse(account),
             globalRoles.Select(r => r.Name).ToList()));
+    }
+
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    public async Task<ActionResult<AuthResponse>> Refresh(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        var rotated = await _refreshTokenService.RotateAsync(
+            _connectionFactory,
+            request.RefreshToken,
+            _jwtSettings.RefreshTokenExpiryDays,
+            cancellationToken);
+
+        if (rotated is null)
+        {
+            return Unauthorized(new { error = "Invalid or expired refresh token." });
+        }
+
+        (UserAccount account, string newRefreshToken, DateTime newRefreshExpiresAtUtc) = rotated.Value;
+
+        List<Role> globalRoles = await _roleManagementService.GetGlobalRolesForAccountAsync(
+            _connectionFactory,
+            account.UserAccountId,
+            cancellationToken);
+
+        (string accessToken, DateTime accessExpiresAtUtc) = _jwtTokenService.CreateToken(account, globalRoles);
+
+        return Ok(new AuthResponse(
+            accessToken,
+            accessExpiresAtUtc,
+            newRefreshToken,
+            newRefreshExpiresAtUtc,
+            ToAccountResponse(account),
+            globalRoles.Select(r => r.Name).ToList()));
+    }
+
+    [HttpPost("logout")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Logout(
+        [FromBody] LogoutRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _refreshTokenService.RevokeAsync(
+            _connectionFactory,
+            request.RefreshToken,
+            cancellationToken);
+
+        return NoContent();
     }
 
     [HttpGet("me")]

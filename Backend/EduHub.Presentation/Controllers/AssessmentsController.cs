@@ -17,17 +17,20 @@ public class AssessmentsController : ControllerBase
     private readonly AssessmentService _assessmentService;
     private readonly AssessmentQuestionService _questionService;
     private readonly AssessmentAttemptService _attemptService;
+    private readonly ApiAccessHelper _accessHelper;
 
     public AssessmentsController(
         DatabaseConnectionFactory connectionFactory,
         AssessmentService assessmentService,
         AssessmentQuestionService questionService,
-        AssessmentAttemptService attemptService)
+        AssessmentAttemptService attemptService,
+        ApiAccessHelper accessHelper)
     {
         _connectionFactory = connectionFactory;
         _assessmentService = assessmentService;
         _questionService = questionService;
         _attemptService = attemptService;
+        _accessHelper = accessHelper;
     }
 
     [HttpGet("/api/courses/{courseId:long}/assessments")]
@@ -57,6 +60,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] CreateAssessmentRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureCourseAccessAsync(
+            _connectionFactory, request.CourseId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         long assessmentId = await _assessmentService.CreateAsync(
             _connectionFactory,
             request.CourseId,
@@ -79,6 +85,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] UpdateAssessmentRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAssessmentAccessAsync(
+            _connectionFactory, assessmentId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool updated = await _assessmentService.UpdateAsync(
             _connectionFactory,
             assessmentId,
@@ -101,6 +110,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] SetPublishedRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAssessmentAccessAsync(
+            _connectionFactory, assessmentId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool updated = await _assessmentService.SetPublishedAsync(
             _connectionFactory,
             assessmentId,
@@ -113,6 +125,7 @@ public class AssessmentsController : ControllerBase
     [HttpPost("{assessmentId:long}/reveal-answers")]
     public async Task<IActionResult> RevealAnswers(long assessmentId, CancellationToken cancellationToken)
     {
+        // Business layer enforces that only the TeacherSpace owner can reveal answers.
         bool updated = await _assessmentService.RevealCorrectAnswersAsync(
             _connectionFactory,
             assessmentId,
@@ -137,6 +150,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] QuestionRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAssessmentAccessAsync(
+            _connectionFactory, assessmentId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         long questionId = await _questionService.AddQuestionAsync(
             _connectionFactory,
             assessmentId,
@@ -156,6 +172,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] QuestionRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureQuestionAccessAsync(
+            _connectionFactory, assessmentQuestionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool updated = await _questionService.UpdateQuestionAsync(
             _connectionFactory,
             assessmentQuestionId,
@@ -172,6 +191,9 @@ public class AssessmentsController : ControllerBase
     [HttpDelete("questions/{assessmentQuestionId:long}")]
     public async Task<IActionResult> DeleteQuestion(long assessmentQuestionId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureQuestionAccessAsync(
+            _connectionFactory, assessmentQuestionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool deleted = await _questionService.DeleteQuestionAsync(_connectionFactory, assessmentQuestionId, cancellationToken);
         return deleted ? NoContent() : NotFound(new { error = "Question not found." });
     }
@@ -190,6 +212,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] OptionRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureQuestionAccessAsync(
+            _connectionFactory, assessmentQuestionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         long optionId = await _questionService.AddOptionAsync(
             _connectionFactory,
             assessmentQuestionId,
@@ -207,6 +232,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] OptionRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureOptionAccessAsync(
+            _connectionFactory, assessmentQuestionOptionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool updated = await _questionService.UpdateOptionAsync(
             _connectionFactory,
             assessmentQuestionOptionId,
@@ -224,6 +252,9 @@ public class AssessmentsController : ControllerBase
         long assessmentQuestionOptionId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureQuestionAccessAsync(
+            _connectionFactory, assessmentQuestionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool updated = await _questionService.SetCorrectOptionAsync(
             _connectionFactory,
             assessmentQuestionId,
@@ -236,6 +267,9 @@ public class AssessmentsController : ControllerBase
     [HttpDelete("options/{assessmentQuestionOptionId:long}")]
     public async Task<IActionResult> DeleteOption(long assessmentQuestionOptionId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureOptionAccessAsync(
+            _connectionFactory, assessmentQuestionOptionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool deleted = await _questionService.DeleteOptionAsync(_connectionFactory, assessmentQuestionOptionId, cancellationToken);
         return deleted ? NoContent() : NotFound(new { error = "Option not found." });
     }
@@ -248,6 +282,9 @@ public class AssessmentsController : ControllerBase
         [FromForm] int sortOrder = 1,
         CancellationToken cancellationToken = default)
     {
+        await _accessHelper.EnsureQuestionAccessAsync(
+            _connectionFactory, assessmentQuestionId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         byte[] bytes = await FormFileHelper.ReadBytesAsync(file, ReceiptImageProcessor.MaxInputBytes, cancellationToken);
         long imageId = await _questionService.AddImageAsync(
             _connectionFactory,
@@ -266,6 +303,9 @@ public class AssessmentsController : ControllerBase
         long assessmentQuestionImageId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureQuestionImageAccessAsync(
+            _connectionFactory, assessmentQuestionImageId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+
         bool deleted = await _questionService.DeleteImageAsync(
             _connectionFactory,
             assessmentQuestionImageId,
@@ -280,6 +320,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] StartAttemptRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureEnrollmentOwnerSelfAsync(
+            _connectionFactory, request.CourseEnrollmentId, User.GetPersonId(), cancellationToken);
+
         long attemptId = await _attemptService.StartAttemptAsync(
             _connectionFactory,
             assessmentId,
@@ -295,6 +338,9 @@ public class AssessmentsController : ControllerBase
         long assessmentAttemptId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAttemptSelfOrPermissionAsync(
+            _connectionFactory, assessmentAttemptId, User.GetPersonId(), SpacePermissions.AssessmentsGrade, cancellationToken);
+
         AssessmentAttempt? attempt = await _attemptService.GetAttemptAsync(
             _connectionFactory,
             assessmentAttemptId,
@@ -308,6 +354,9 @@ public class AssessmentsController : ControllerBase
         long courseEnrollmentId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureEnrollmentSelfOrPermissionAsync(
+            _connectionFactory, courseEnrollmentId, User.GetPersonId(), SpacePermissions.AssessmentsGrade, cancellationToken);
+
         return Ok(await _attemptService.GetAttemptsForEnrollmentAsync(
             _connectionFactory,
             courseEnrollmentId,
@@ -320,6 +369,9 @@ public class AssessmentsController : ControllerBase
         [FromBody] SaveAnswerRequest request,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAttemptStudentSelfAsync(
+            _connectionFactory, assessmentAttemptId, User.GetPersonId(), cancellationToken);
+
         long studentAnswerId = await _attemptService.SaveAnswerAsync(
             _connectionFactory,
             assessmentAttemptId,
@@ -337,6 +389,9 @@ public class AssessmentsController : ControllerBase
         long assessmentAttemptId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAttemptSelfOrPermissionAsync(
+            _connectionFactory, assessmentAttemptId, User.GetPersonId(), SpacePermissions.AssessmentsGrade, cancellationToken);
+
         return Ok(await _attemptService.GetAnswersAsync(
             _connectionFactory,
             assessmentAttemptId,
@@ -348,6 +403,9 @@ public class AssessmentsController : ControllerBase
         long assessmentAttemptId,
         CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAttemptStudentSelfAsync(
+            _connectionFactory, assessmentAttemptId, User.GetPersonId(), cancellationToken);
+
         AssessmentAttempt attempt = await _attemptService.SubmitAttemptAsync(
             _connectionFactory,
             assessmentAttemptId,
@@ -363,10 +421,14 @@ public class AssessmentsController : ControllerBase
         [FromBody] GradeEssayAnswerRequest request,
         CancellationToken cancellationToken)
     {
+        long actorPersonId = User.GetPersonId();
+        await _accessHelper.EnsureStudentAnswerGradeAccessAsync(
+            _connectionFactory, studentAnswerId, actorPersonId, cancellationToken);
+
         bool graded = await _attemptService.GradeEssayAnswerAsync(
             _connectionFactory,
             studentAnswerId,
-            User.GetPersonId(),
+            actorPersonId,
             request.EarnedMarks,
             request.Feedback,
             DateTime.UtcNow,
@@ -378,6 +440,9 @@ public class AssessmentsController : ControllerBase
     [HttpPost("attempts/{assessmentAttemptId:long}/expire")]
     public async Task<IActionResult> ExpireAttempt(long assessmentAttemptId, CancellationToken cancellationToken)
     {
+        await _accessHelper.EnsureAttemptSelfOrPermissionAsync(
+            _connectionFactory, assessmentAttemptId, User.GetPersonId(), SpacePermissions.AssessmentsGrade, cancellationToken);
+
         bool expired = await _attemptService.ExpireAttemptIfNeededAsync(
             _connectionFactory,
             assessmentAttemptId,
