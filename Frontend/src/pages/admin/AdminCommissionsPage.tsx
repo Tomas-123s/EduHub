@@ -88,7 +88,13 @@ export function AdminCommissionsPage() {
         onSubmit={handleConfigure}
         className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
       >
-        <h2 className="text-lg font-extrabold text-slate-900">إعداد عمولة كورس</h2>
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">تخصيص عمولة كورس (اختياري)</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            تُحسب رسوم الطالب الأونلاين تلقائيًا من باقة المعلم النشطة. الطلاب الأوفلاين بدون رسوم.
+            استخدم هذا القسم فقط إذا أردت تخصيص عمولة استثنائية لكورس معين.
+          </p>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <input
             type="number"

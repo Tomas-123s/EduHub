@@ -17,6 +17,7 @@ public class CoursesController : ControllerBase
     private readonly CourseService _courseService;
     private readonly CourseContentService _contentService;
     private readonly VideoService _videoService;
+    private readonly QuotaService _quotaService;
     private readonly ApiAccessHelper _accessHelper;
 
     public CoursesController(
@@ -24,12 +25,14 @@ public class CoursesController : ControllerBase
         CourseService courseService,
         CourseContentService contentService,
         VideoService videoService,
+        QuotaService quotaService,
         ApiAccessHelper accessHelper)
     {
         _connectionFactory = connectionFactory;
         _courseService = courseService;
         _contentService = contentService;
         _videoService = videoService;
+        _quotaService = quotaService;
         _accessHelper = accessHelper;
     }
 
@@ -301,11 +304,43 @@ public class CoursesController : ControllerBase
         await _accessHelper.EnsureLessonAccessAsync(
             _connectionFactory, lessonId, User.GetPersonId(), SpacePermissions.VideosManage, cancellationToken);
 
+        if (request.ProviderStorageGB is > 0)
+        {
+            Lesson? lesson = await Lesson.GetByIdAsync(_connectionFactory, lessonId, cancellationToken);
+            if (lesson is not null)
+            {
+                CourseSection? section = await CourseSection.GetByIdAsync(_connectionFactory, lesson.CourseSectionId, cancellationToken);
+                if (section is not null)
+                {
+                    Course? course = await Course.GetByIdAsync(_connectionFactory, section.CourseId, cancellationToken);
+                    if (course is not null)
+                    {
+                        TeacherSubscription? activeSub = await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
+                            _connectionFactory, course.TeacherSpaceId, cancellationToken);
+                        if (activeSub is not null)
+                        {
+                            bool canAdd = await _quotaService.CanAddAsync(
+                                _connectionFactory,
+                                course.TeacherSpaceId,
+                                "StorageGB",
+                                request.ProviderStorageGB.Value,
+                                cancellationToken);
+                            if (!canAdd)
+                            {
+                                return Conflict(new { error = "مساحة رفع الفيديوهات في الباقة غير كافية لهذا الفيديو." });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         long videoId = await _videoService.CreateAsync(
             _connectionFactory,
             lessonId,
             request.Title,
             request.ProviderVideoId,
+            request.ProviderStorageGB,
             cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { videoId });

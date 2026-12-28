@@ -17,6 +17,7 @@ export function AdminSpacesPage() {
   const [teacherPhone, setTeacherPhone] = useState('');
   const [teacherEmail, setTeacherEmail] = useState('');
   const [teacherPassword, setTeacherPassword] = useState('');
+  const [teacherInviteLink, setTeacherInviteLink] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -133,10 +134,65 @@ export function AdminSpacesPage() {
     }
   }
 
+  async function handleGenerateTeacherInvite() {
+    setError('');
+    setSuccess('');
+    try {
+      const res = await apiRequest<{ invitePath: string }>('/api/invites/teacher', {
+        method: 'POST',
+        body: JSON.stringify({ expiryHours: 72 }),
+      });
+      const fullUrl = `${window.location.origin}${res.invitePath}`;
+      setTeacherInviteLink(fullUrl);
+      setSuccess('تم إنشاء رابط دعوة المعلم (صالح لمدة 72 ساعة ويُستخدم مرة واحدة).');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إنشاء رابط الدعوة.');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
       <AlertBanner type="success" message={success} />
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">دعوة معلم عبر رابط خاص</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              أنشئ رابطًا لمرة واحدة وأرسله للمعلم ليقوم بإنشاء حسابه بنفسه.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleGenerateTeacherInvite()}
+            className="rounded-xl bg-teal-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-teal-700 cursor-pointer"
+          >
+            إنشاء رابط دعوة معلم
+          </button>
+        </div>
+        {teacherInviteLink && (
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <input
+              type="text"
+              readOnly
+              value={teacherInviteLink}
+              dir="ltr"
+              className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(teacherInviteLink);
+                setSuccess('تم نسخ رابط دعوة المعلم.');
+              }}
+              className="rounded-xl bg-slate-900 text-white px-4 py-2 text-xs font-bold hover:bg-slate-800 cursor-pointer"
+            >
+              نسخ الرابط
+            </button>
+          </div>
+        )}
+      </div>
 
       <form
         onSubmit={handleCreateTeacher}

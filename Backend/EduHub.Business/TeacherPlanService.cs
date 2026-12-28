@@ -9,6 +9,7 @@ namespace EduHub.Business;
 /// </summary>
 public class TeacherPlanService
 {
+    private static readonly string[] AllowedFeeTypes = { "Fixed", "Percentage" };
     public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         string name,
@@ -19,16 +20,35 @@ public class TeacherPlanService
         decimal? maxStorageGB,
         int? maxCourses,
         bool isActive = true,
+        short? durationMonths = null,
+        int? maxOfflineStudents = null,
+        int? maxOnlineStudents = null,
+        decimal onlineStudentFee = 0,
+        string onlineStudentFeeType = "Fixed",
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
+
+        short resolvedMonths = durationMonths is > 0
+            ? durationMonths.Value
+            : (short)Math.Max(1, (int)Math.Ceiling(durationDays / 30.0));
+        short resolvedDays = durationMonths is > 0 ? (short)(resolvedMonths * 30) : durationDays;
+        int? resolvedMaxStudents = maxStudents ??
+            (maxOfflineStudents.HasValue && maxOnlineStudents.HasValue
+                ? maxOfflineStudents.Value + maxOnlineStudents.Value
+                : null);
 
         TeacherPlan plan = new TeacherPlan
         {
             Name = InputValidator.RequireText(name, nameof(name), 100),
             Price = price,
-            DurationDays = durationDays,
-            MaxStudents = maxStudents,
+            DurationDays = resolvedDays,
+            DurationMonths = resolvedMonths,
+            MaxStudents = resolvedMaxStudents,
+            MaxOfflineStudents = maxOfflineStudents,
+            MaxOnlineStudents = maxOnlineStudents,
+            OnlineStudentFee = onlineStudentFee,
+            OnlineStudentFeeType = InputValidator.RequireChoice(onlineStudentFeeType, AllowedFeeTypes, nameof(onlineStudentFeeType)),
             MaxVideos = maxVideos,
             MaxStorageGB = maxStorageGB,
             MaxCourses = maxCourses,
@@ -53,6 +73,11 @@ public class TeacherPlanService
         decimal? maxStorageGB,
         int? maxCourses,
         bool isActive,
+        short? durationMonths = null,
+        int? maxOfflineStudents = null,
+        int? maxOnlineStudents = null,
+        decimal onlineStudentFee = 0,
+        string onlineStudentFeeType = "Fixed",
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -62,13 +87,27 @@ public class TeacherPlanService
             throw new ArgumentOutOfRangeException(nameof(teacherPlanId), "TeacherPlanId must be positive.");
         }
 
+        short resolvedMonths = durationMonths is > 0
+            ? durationMonths.Value
+            : (short)Math.Max(1, (int)Math.Ceiling(durationDays / 30.0));
+        short resolvedDays = durationMonths is > 0 ? (short)(resolvedMonths * 30) : durationDays;
+        int? resolvedMaxStudents = maxStudents ??
+            (maxOfflineStudents.HasValue && maxOnlineStudents.HasValue
+                ? maxOfflineStudents.Value + maxOnlineStudents.Value
+                : null);
+
         TeacherPlan normalized = new TeacherPlan
         {
             TeacherPlanId = teacherPlanId,
             Name = InputValidator.RequireText(name, nameof(name), 100),
             Price = price,
-            DurationDays = durationDays,
-            MaxStudents = maxStudents,
+            DurationDays = resolvedDays,
+            DurationMonths = resolvedMonths,
+            MaxStudents = resolvedMaxStudents,
+            MaxOfflineStudents = maxOfflineStudents,
+            MaxOnlineStudents = maxOnlineStudents,
+            OnlineStudentFee = onlineStudentFee,
+            OnlineStudentFeeType = InputValidator.RequireChoice(onlineStudentFeeType, AllowedFeeTypes, nameof(onlineStudentFeeType)),
             MaxVideos = maxVideos,
             MaxStorageGB = maxStorageGB,
             MaxCourses = maxCourses,
@@ -121,7 +160,24 @@ public class TeacherPlanService
             throw new ArgumentException("Plan duration must be greater than zero days.", nameof(plan));
         }
 
+        if (plan.DurationMonths is <= 0)
+        {
+            throw new ArgumentException("Plan duration must be at least 1 month.", nameof(plan));
+        }
+
+        if (plan.OnlineStudentFee < 0)
+        {
+            throw new ArgumentException("Online student fee cannot be negative.", nameof(plan));
+        }
+
+        if (plan.OnlineStudentFeeType == "Percentage" && plan.OnlineStudentFee > 100)
+        {
+            throw new ArgumentException("Percentage online student fee cannot exceed 100%.", nameof(plan));
+        }
+
         if (plan.MaxStudents is < 0 ||
+            plan.MaxOfflineStudents is < 0 ||
+            plan.MaxOnlineStudents is < 0 ||
             plan.MaxVideos is < 0 ||
             plan.MaxStorageGB is < 0 ||
             plan.MaxCourses is < 0)

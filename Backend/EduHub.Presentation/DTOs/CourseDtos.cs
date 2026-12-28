@@ -29,7 +29,10 @@ public record UpdateLessonRequest(
     int SortOrder,
     DateTime? AvailableAt = null);
 
-public record CreateVideoRequest(string Title, string? ProviderVideoId = null);
+public record CreateVideoRequest(
+    string Title,
+    string? ProviderVideoId = null,
+    decimal? ProviderStorageGB = null);
 
 public record SetProviderVideoIdRequest(string ProviderVideoId);
 

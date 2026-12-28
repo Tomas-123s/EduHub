@@ -58,11 +58,6 @@ public class EnrollmentService
             throw new InvalidOperationException("Only a student member can enroll in a course.");
         }
 
-        if (await _commissionSettingService.GetCurrentAsync(connectionFactory, courseId, cancellationToken: cancellationToken) is null)
-        {
-            throw new InvalidOperationException("The course has no current commission setting.");
-        }
-
         await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
 
         List<CourseEnrollment> pairEnrollments = await CourseEnrollment.GetByCourseAndSpaceMemberAsync(
@@ -87,7 +82,11 @@ public class EnrollmentService
                 Status = "Pending"
             }, cancellationToken: cancellationToken);
 
-        await _commissionSettingService.RecordFirstEnrollmentAsync(transaction, enrollmentId, cancellationToken);
+        if (cleanMode == "Online")
+        {
+            await _commissionSettingService.RecordFirstEnrollmentAsync(transaction, enrollmentId, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return enrollmentId;
     }

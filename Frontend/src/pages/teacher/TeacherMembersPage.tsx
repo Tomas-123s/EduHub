@@ -33,6 +33,7 @@ export function TeacherMembersPage({ space }: Props) {
   const [assistantPhone, setAssistantPhone] = useState('');
   const [assistantEmail, setAssistantEmail] = useState('');
   const [assistantPassword, setAssistantPassword] = useState('');
+  const [assistantInviteLink, setAssistantInviteLink] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -150,10 +151,69 @@ export function TeacherMembersPage({ space }: Props) {
     }
   }
 
+  async function handleGenerateAssistantInvite() {
+    if (!space) return;
+    setError('');
+    setSuccess('');
+    try {
+      const res = await apiRequest<{ invitePath: string }>(
+        `/api/invites/assistant/${space.teacherSpaceId}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ expiryHours: 72 }),
+        },
+      );
+      const fullUrl = `${window.location.origin}${res.invitePath}`;
+      setAssistantInviteLink(fullUrl);
+      setSuccess('تم إنشاء رابط دعوة المساعد (صالح لمدة 72 ساعة ويُستخدم مرة واحدة).');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إنشاء رابط الدعوة.');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
       <AlertBanner type="success" message={success} />
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">دعوة مساعد عبر رابط خاص</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              أنشئ رابطًا لمرة واحدة وأرسله للمساعد لينشئ حسابه وينضم تلقائيًا لمساحتك (بدون صلاحيات افتراضية).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleGenerateAssistantInvite()}
+            className="rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 cursor-pointer"
+          >
+            إنشاء رابط دعوة مساعد
+          </button>
+        </div>
+        {assistantInviteLink && (
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <input
+              type="text"
+              readOnly
+              value={assistantInviteLink}
+              dir="ltr"
+              className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(assistantInviteLink);
+                setSuccess('تم نسخ رابط دعوة المساعد.');
+              }}
+              className="rounded-xl bg-slate-900 text-white px-4 py-2 text-xs font-bold hover:bg-slate-800 cursor-pointer"
+            >
+              نسخ الرابط
+            </button>
+          </div>
+        )}
+      </div>
 
       <form
         onSubmit={handleCreateAssistant}

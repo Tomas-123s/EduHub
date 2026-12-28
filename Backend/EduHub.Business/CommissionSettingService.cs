@@ -173,6 +173,12 @@ public class CommissionSettingService
             throw new InvalidOperationException("The course enrollment does not exist.");
         }
 
+        // Offline students have no platform commission fee.
+        if (enrollment.Mode == "Offline")
+        {
+            return 0;
+        }
+
         Course? course = await Course.GetByIdAsync(transaction, enrollment.CourseId, cancellationToken: cancellationToken);
         if (course is null)
         {
@@ -195,13 +201,45 @@ public class CommissionSettingService
             return existing.CourseCommissionStudentId;
         }
 
+        long? settingId = null;
+        string commissionType;
+        decimal commissionValue;
+
         CourseCommissionSetting? setting = await CourseCommissionSetting.GetCurrentByCourseIdAsync(
             transaction,
             course.CourseId,
             cancellationToken: cancellationToken);
-        if (setting is null)
+
+        if (setting is not null)
         {
-            throw new InvalidOperationException("The course has no current commission setting.");
+            settingId = setting.CourseCommissionSettingId;
+            commissionType = setting.CommissionType;
+            commissionValue = setting.CommissionValue;
+        }
+        else
+        {
+            // Automatic fallback: calculate online student fee directly from the teacher's active plan.
+            TeacherSubscription? activeSub = await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
+                transaction,
+                course.TeacherSpaceId,
+                cancellationToken: cancellationToken);
+            if (activeSub is null)
+            {
+                throw new InvalidOperationException(
+                    "لا يوجد اشتراك باقة نشط للمعلم أو إعداد عمولة يدوي لهذا الكورس لحساب رسوم الطالب الأونلاين.");
+            }
+
+            TeacherPlan? plan = await TeacherPlan.GetByIdAsync(
+                transaction,
+                activeSub.TeacherPlanId,
+                cancellationToken: cancellationToken);
+            if (plan is null)
+            {
+                throw new InvalidOperationException("الباقة المرتبطة باشتراك المعلم غير موجودة.");
+            }
+
+            commissionType = plan.OnlineStudentFeeType == "Percentage" ? "Percentage" : "FixedPerStudent";
+            commissionValue = plan.OnlineStudentFee;
         }
 
         Person? student = await Person.GetByIdAsync(transaction, member.PersonId, cancellationToken: cancellationToken);
@@ -212,8 +250,8 @@ public class CommissionSettingService
         }
 
         decimal commissionAmount = CalculatePerStudentCommission(
-            setting.CommissionType,
-            setting.CommissionValue,
+            commissionType,
+            commissionValue,
             course.OriginalPrice);
 
         try
@@ -231,9 +269,9 @@ public class CommissionSettingService
                     FirstCourseEnrollmentId = enrollment.CourseEnrollmentId,
                     FirstCourseEnrollmentIdSnapshot = enrollment.CourseEnrollmentId,
                     FirstEnrolledAt = enrollment.EnrolledAt,
-                    CourseCommissionSettingId = setting.CourseCommissionSettingId,
-                    CommissionTypeSnapshot = setting.CommissionType,
-                    CommissionValueSnapshot = setting.CommissionValue,
+                    CourseCommissionSettingId = settingId,
+                    CommissionTypeSnapshot = commissionType,
+                    CommissionValueSnapshot = commissionValue,
                     OriginalCoursePriceSnapshot = course.OriginalPrice,
                     CommissionAmountSnapshot = commissionAmount,
                     MonthlyCourseDueId = null

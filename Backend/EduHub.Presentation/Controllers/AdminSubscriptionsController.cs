@@ -67,6 +67,11 @@ public class AdminSubscriptionsController : ControllerBase
             request.MaxStorageGB,
             request.MaxCourses,
             request.IsActive,
+            request.DurationMonths,
+            request.MaxOfflineStudents,
+            request.MaxOnlineStudents,
+            request.OnlineStudentFee,
+            request.OnlineStudentFeeType,
             cancellationToken);
 
         _cache.InvalidatePlans();
@@ -92,6 +97,11 @@ public class AdminSubscriptionsController : ControllerBase
             request.MaxStorageGB,
             request.MaxCourses,
             request.IsActive,
+            request.DurationMonths,
+            request.MaxOfflineStudents,
+            request.MaxOnlineStudents,
+            request.OnlineStudentFee,
+            request.OnlineStudentFeeType,
             cancellationToken);
 
         if (updated) _cache.InvalidatePlans();

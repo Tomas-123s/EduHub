@@ -19,6 +19,7 @@ interface AuthContextValue {
   resendVerification: (email: string) => Promise<{ message: string }>;
   forgotPassword: (email: string) => Promise<{ message: string }>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<{ message: string }>;
+  applySession: (auth: AuthResponse) => void;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -97,6 +98,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }
 
+  function applySession(auth: AuthResponse): void {
+    saveSession(auth);
+    setSession(auth);
+  }
+
   async function logout(): Promise<void> {
     const current = loadStoredSession();
     if (current?.refreshToken) {
@@ -140,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resendVerification,
         forgotPassword,
         resetPassword,
+        applySession,
         logout,
         refreshProfile,
       }}

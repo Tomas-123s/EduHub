@@ -23,6 +23,7 @@ export function TeacherCourseDetailPage() {
   const [newLessonTitle, setNewLessonTitle] = useState<Record<number, string>>({});
   const [newVideoTitle, setNewVideoTitle] = useState<Record<number, string>>({});
   const [newVideoProviderId, setNewVideoProviderId] = useState<Record<number, string>>({});
+  const [newVideoStorageGB, setNewVideoStorageGB] = useState<Record<number, string>>({});
 
   const loadSections = useCallback(async () => {
     setLoading(true);
@@ -157,15 +158,18 @@ export function TeacherCourseDetailPage() {
     const title = (newVideoTitle[lessonId] ?? '').trim();
     if (!title) return;
     const providerVideoId = (newVideoProviderId[lessonId] ?? '').trim() || null;
+    const rawSize = (newVideoStorageGB[lessonId] ?? '').trim();
+    const providerStorageGB = rawSize === '' ? null : Number(rawSize);
     setError('');
     try {
       await apiRequest(`/api/courses/lessons/${lessonId}/videos`, {
         method: 'POST',
-        body: JSON.stringify({ title, providerVideoId }),
+        body: JSON.stringify({ title, providerVideoId, providerStorageGB }),
       });
       setNewVideoTitle((prev) => ({ ...prev, [lessonId]: '' }));
       setNewVideoProviderId((prev) => ({ ...prev, [lessonId]: '' }));
-      setSuccess('تم تسجيل الفيديو بنجاح.');
+      setNewVideoStorageGB((prev) => ({ ...prev, [lessonId]: '' }));
+      setSuccess('تم تسجيل الفيديو واحتساب مساحته بنجاح.');
       await loadSections();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر إضافة الفيديو.');
@@ -321,6 +325,11 @@ export function TeacherCourseDetailPage() {
                                 <VideoIcon className="h-4 w-4 text-teal-600" />
                                 <span className="font-bold text-slate-800">{v.title}</span>
                                 <StatusBadge status={v.processingStatus} />
+                                {v.providerStorageGB !== null && (
+                                  <span className="text-slate-500 font-semibold">
+                                    ({v.providerStorageGB} GB)
+                                  </span>
+                                )}
                               </div>
                               {v.processingStatus !== 'Deleted' && (
                                 <button
@@ -348,6 +357,20 @@ export function TeacherCourseDetailPage() {
                           }
                           placeholder="عنوان فيديو جديد"
                           className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-blue-600"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={newVideoStorageGB[lesson.lessonId] ?? ''}
+                          onChange={(e) =>
+                            setNewVideoStorageGB((prev) => ({
+                              ...prev,
+                              [lesson.lessonId]: e.target.value,
+                            }))
+                          }
+                          placeholder="الحجم (GB)"
+                          className="sm:w-28 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-blue-600"
                         />
                         <input
                           type="text"

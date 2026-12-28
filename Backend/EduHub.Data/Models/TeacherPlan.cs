@@ -16,7 +16,17 @@ public class TeacherPlan
 
     public short DurationDays { get; set; }
 
+    public short? DurationMonths { get; set; }
+
     public int? MaxStudents { get; set; }
+
+    public int? MaxOfflineStudents { get; set; }
+
+    public int? MaxOnlineStudents { get; set; }
+
+    public decimal OnlineStudentFee { get; set; }
+
+    public string OnlineStudentFeeType { get; set; } = "Fixed";
 
     public int? MaxVideos { get; set; }
 
@@ -59,7 +69,7 @@ public class TeacherPlan
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherPlanId, Name, Price, DurationDays, MaxStudents, MaxVideos, MaxStorageGB, MaxCourses, IsActive, CreatedAt
+            SELECT TeacherPlanId, Name, Price, DurationDays, DurationMonths, MaxStudents, MaxOfflineStudents, MaxOnlineStudents, OnlineStudentFee, OnlineStudentFeeType, MaxVideos, MaxStorageGB, MaxCourses, IsActive, CreatedAt
             FROM dbo.TeacherPlans
             ORDER BY TeacherPlanId;";
 
@@ -108,7 +118,7 @@ public class TeacherPlan
         long teacherPlanId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherPlanId, Name, Price, DurationDays, MaxStudents, MaxVideos, MaxStorageGB, MaxCourses, IsActive, CreatedAt
+            SELECT TeacherPlanId, Name, Price, DurationDays, DurationMonths, MaxStudents, MaxOfflineStudents, MaxOnlineStudents, OnlineStudentFee, OnlineStudentFeeType, MaxVideos, MaxStorageGB, MaxCourses, IsActive, CreatedAt
             FROM dbo.TeacherPlans
             WHERE TeacherPlanId = @TeacherPlanId;";
 
@@ -159,16 +169,21 @@ public class TeacherPlan
         ArgumentNullException.ThrowIfNull(entity);
 
         const string sql = @"
-            INSERT INTO dbo.TeacherPlans (Name, Price, DurationDays, MaxStudents, MaxVideos, MaxStorageGB, MaxCourses, IsActive)
+            INSERT INTO dbo.TeacherPlans (Name, Price, DurationDays, DurationMonths, MaxStudents, MaxOfflineStudents, MaxOnlineStudents, OnlineStudentFee, OnlineStudentFeeType, MaxVideos, MaxStorageGB, MaxCourses, IsActive)
             OUTPUT INSERTED.TeacherPlanId
-            VALUES (@Name, @Price, @DurationDays, @MaxStudents, @MaxVideos, @MaxStorageGB, @MaxCourses, @IsActive);";
+            VALUES (@Name, @Price, @DurationDays, @DurationMonths, @MaxStudents, @MaxOfflineStudents, @MaxOnlineStudents, @OnlineStudentFee, @OnlineStudentFeeType, @MaxVideos, @MaxStorageGB, @MaxCourses, @IsActive);";
 
 
         await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@Name", SqlDbType.NVarChar, entity.Name, size: 100);
         AddParameter(command, "@Price", SqlDbType.Decimal, entity.Price, precision: 12, scale: 2);
         AddParameter(command, "@DurationDays", SqlDbType.SmallInt, entity.DurationDays);
+        AddParameter(command, "@DurationMonths", SqlDbType.SmallInt, entity.DurationMonths);
         AddParameter(command, "@MaxStudents", SqlDbType.Int, entity.MaxStudents);
+        AddParameter(command, "@MaxOfflineStudents", SqlDbType.Int, entity.MaxOfflineStudents);
+        AddParameter(command, "@MaxOnlineStudents", SqlDbType.Int, entity.MaxOnlineStudents);
+        AddParameter(command, "@OnlineStudentFee", SqlDbType.Decimal, entity.OnlineStudentFee, precision: 12, scale: 2);
+        AddParameter(command, "@OnlineStudentFeeType", SqlDbType.NVarChar, entity.OnlineStudentFeeType, size: 20);
         AddParameter(command, "@MaxVideos", SqlDbType.Int, entity.MaxVideos);
         AddParameter(command, "@MaxStorageGB", SqlDbType.Decimal, entity.MaxStorageGB, precision: 12, scale: 2);
         AddParameter(command, "@MaxCourses", SqlDbType.Int, entity.MaxCourses);
@@ -221,7 +236,12 @@ public class TeacherPlan
             SET Name = @Name,
             Price = @Price,
             DurationDays = @DurationDays,
+            DurationMonths = @DurationMonths,
             MaxStudents = @MaxStudents,
+            MaxOfflineStudents = @MaxOfflineStudents,
+            MaxOnlineStudents = @MaxOnlineStudents,
+            OnlineStudentFee = @OnlineStudentFee,
+            OnlineStudentFeeType = @OnlineStudentFeeType,
             MaxVideos = @MaxVideos,
             MaxStorageGB = @MaxStorageGB,
             MaxCourses = @MaxCourses,
@@ -233,7 +253,12 @@ public class TeacherPlan
         AddParameter(command, "@Name", SqlDbType.NVarChar, entity.Name, size: 100);
         AddParameter(command, "@Price", SqlDbType.Decimal, entity.Price, precision: 12, scale: 2);
         AddParameter(command, "@DurationDays", SqlDbType.SmallInt, entity.DurationDays);
+        AddParameter(command, "@DurationMonths", SqlDbType.SmallInt, entity.DurationMonths);
         AddParameter(command, "@MaxStudents", SqlDbType.Int, entity.MaxStudents);
+        AddParameter(command, "@MaxOfflineStudents", SqlDbType.Int, entity.MaxOfflineStudents);
+        AddParameter(command, "@MaxOnlineStudents", SqlDbType.Int, entity.MaxOnlineStudents);
+        AddParameter(command, "@OnlineStudentFee", SqlDbType.Decimal, entity.OnlineStudentFee, precision: 12, scale: 2);
+        AddParameter(command, "@OnlineStudentFeeType", SqlDbType.NVarChar, entity.OnlineStudentFeeType, size: 20);
         AddParameter(command, "@MaxVideos", SqlDbType.Int, entity.MaxVideos);
         AddParameter(command, "@MaxStorageGB", SqlDbType.Decimal, entity.MaxStorageGB, precision: 12, scale: 2);
         AddParameter(command, "@MaxCourses", SqlDbType.Int, entity.MaxCourses);
@@ -294,12 +319,17 @@ public class TeacherPlan
             Name = reader.GetString(1),
             Price = reader.GetDecimal(2),
             DurationDays = reader.GetInt16(3),
-            MaxStudents = reader.IsDBNull(4) ? null : reader.GetInt32(4),
-            MaxVideos = reader.IsDBNull(5) ? null : reader.GetInt32(5),
-            MaxStorageGB = reader.IsDBNull(6) ? null : reader.GetDecimal(6),
-            MaxCourses = reader.IsDBNull(7) ? null : reader.GetInt32(7),
-            IsActive = reader.GetBoolean(8),
-            CreatedAt = reader.GetDateTime(9),
+            DurationMonths = reader.IsDBNull(4) ? null : reader.GetInt16(4),
+            MaxStudents = reader.IsDBNull(5) ? null : reader.GetInt32(5),
+            MaxOfflineStudents = reader.IsDBNull(6) ? null : reader.GetInt32(6),
+            MaxOnlineStudents = reader.IsDBNull(7) ? null : reader.GetInt32(7),
+            OnlineStudentFee = reader.GetDecimal(8),
+            OnlineStudentFeeType = reader.GetString(9),
+            MaxVideos = reader.IsDBNull(10) ? null : reader.GetInt32(10),
+            MaxStorageGB = reader.IsDBNull(11) ? null : reader.GetDecimal(11),
+            MaxCourses = reader.IsDBNull(12) ? null : reader.GetInt32(12),
+            IsActive = reader.GetBoolean(13),
+            CreatedAt = reader.GetDateTime(14),
         };
     }
 

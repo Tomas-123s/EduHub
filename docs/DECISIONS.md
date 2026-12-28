@@ -82,9 +82,17 @@ This file records user-approved clarifications to `BRD.md`. If the original BRD 
 - Public registration (`POST /api/auth/register`) is restricted to **Student** accounts only. Attempts to self-register as `Teacher` or `Assistant` must be rejected by the backend (`403 Forbidden`).
 - **Teacher** accounts may only be created by **PlatformAdmin** (`POST /api/auth/admin/teachers`).
 - **Assistant** accounts may only be created by the **TeacherSpace owner** (or **PlatformAdmin**) via `POST /api/teacher-spaces/{teacherSpaceId}/members/assistant`, which creates the account and immediately links it to that space with the `Assistant` role (no default permissions).
+- **One-time invite links (`dbo.AccountInvitations`):** `PlatformAdmin` can generate a one-time invite link for a Teacher (`POST /api/invites/teacher`), and a `TeacherSpace` owner can generate a one-time invite link for an Assistant (`POST /api/invites/assistant/{teacherSpaceId}`). Invite tokens are stored as SHA-256 hashes only, expire automatically (default 72 hours), and can only be used once via `/invite/:token` (`POST /api/invites/accept`).
 
 ## Email verification and password reset (approved update)
 
 - Email is **required** for public Student registration (`POST /api/auth/register`). Accounts start as `Pending` until verified.
 - A 6-digit OTP code (SHA-256 hashed in `dbo.EmailVerificationCodes`, 10-minute expiry, max 5 attempts) is sent for both **Email Verification** (`POST /api/auth/verify-email`, `POST /api/auth/resend-verification`) and **Password Reset** (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`).
 - SMTP credentials are stored in User Secrets / environment variables (`Email:*`), never in source control. In `Development`, when SMTP is not configured, the email content is logged to the backend console.
+
+## Teacher subscription plans (approved update)
+
+- Plans define duration in **months** (`DurationMonths`, synced to `DurationDays = DurationMonths * 30` for compatibility).
+- Plans separate **offline student limit** (`MaxOfflineStudents`, **no fee**) and **online student limit** (`MaxOnlineStudents`) with an explicit **per-online-student fee** (`OnlineStudentFee`) and fee type (`OnlineStudentFeeType`: `Fixed` or `Percentage`, max 100%).
+- Plans define allowed video storage in GB (`MaxStorageGB`). Every uploaded video records `ProviderStorageGB`, and `CoursesController.CreateVideo` enforces the active subscription's storage quota via `QuotaService.CanAddAsync`.
+- **Automatic commission calculation:** Offline enrollments incur **no platform fee**. Online enrollments automatically calculate the fee from the teacher's active `TeacherPlan` (`OnlineStudentFeeType` + `OnlineStudentFee`) as a lifetime snapshot on first enrollment. Per-course `CourseCommissionSettings` remains available only as an optional manual override.

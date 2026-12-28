@@ -16,6 +16,7 @@ public class VideoService
         long lessonId,
         string title,
         string? providerVideoId = null,
+        decimal? providerStorageGB = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -23,6 +24,11 @@ public class VideoService
         if (await Lesson.GetByIdAsync(connectionFactory, lessonId, cancellationToken: cancellationToken) is null)
         {
             throw new InvalidOperationException("The lesson does not exist.");
+        }
+
+        if (providerStorageGB is < 0)
+        {
+            throw new ArgumentException("Video storage size cannot be negative.", nameof(providerStorageGB));
         }
 
         string cleanTitle = title?.Trim() ?? string.Empty;
@@ -40,7 +46,8 @@ public class VideoService
                 LessonId = lessonId,
                 ProviderVideoId = cleanProviderId,
                 Title = cleanTitle,
-                ProcessingStatus = "Pending"
+                ProcessingStatus = "Pending",
+                ProviderStorageGB = providerStorageGB
             }, cancellationToken: cancellationToken);
     }
 

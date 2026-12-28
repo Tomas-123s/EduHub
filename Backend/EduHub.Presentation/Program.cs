@@ -38,6 +38,7 @@ builder.Services.AddScoped<RefreshTokenService>();
 builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<AuthorizationService>();
 builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<AccountInvitationService>();
 builder.Services.AddScoped<RoleManagementService>();
 builder.Services.AddScoped<StudyYearService>();
 builder.Services.AddScoped<AcademicYearService>();

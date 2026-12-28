@@ -8,7 +8,12 @@ public record TeacherPlanRequest(
     int? MaxVideos,
     decimal? MaxStorageGB,
     int? MaxCourses,
-    bool IsActive = true);
+    bool IsActive = true,
+    short? DurationMonths = null,
+    int? MaxOfflineStudents = null,
+    int? MaxOnlineStudents = null,
+    decimal OnlineStudentFee = 0,
+    string OnlineStudentFeeType = "Fixed");
 
 public record CreateSubscriptionRequest(
     long TeacherSpaceId,

@@ -273,7 +273,12 @@ export interface TeacherPlan {
   name: string;
   price: number;
   durationDays: number;
+  durationMonths: number | null;
   maxStudents: number | null;
+  maxOfflineStudents: number | null;
+  maxOnlineStudents: number | null;
+  onlineStudentFee: number;
+  onlineStudentFeeType: 'Fixed' | 'Percentage';
   maxVideos: number | null;
   maxStorageGB: number | null;
   maxCourses: number | null;
