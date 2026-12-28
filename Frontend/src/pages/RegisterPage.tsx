@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { EduHubLogo } from '../components/EduHubLogo';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { apiRequest, ApiError } from '../api/client';
 import { getDefaultRouteForSession, useAuth } from '../context/AuthContext';
 import type { AccountType, StudyYear } from '../types/api';
@@ -79,9 +80,12 @@ export function RegisterPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 sm:p-10">
       <div className="w-full max-w-xl">
-        <Link to="/" className="inline-block mb-6">
-          <EduHubLogo size="lg" subtitle="منصة التعليم المصرية" />
-        </Link>
+        <div className="flex items-center justify-between gap-3 mb-6">
+          <Link to="/" className="inline-block">
+            <EduHubLogo size="lg" subtitle="منصة التعليم المصرية" />
+          </Link>
+          <ThemeToggle />
+        </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
           <h1 className="text-2xl font-extrabold text-slate-900 mb-1.5">إنشاء حساب جديد</h1>

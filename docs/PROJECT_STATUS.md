@@ -2,11 +2,11 @@
 
 ## Current phase
 
-Phase 7 — React frontend (screens implemented and production build verified).
+Phase 8 — Integration and security testing (complete and verified).
 
 ## Current task
 
-Proceed to Phase 8 — end-to-end integration and security testing against the live backend and SQL Server database.
+All 8 project phases are complete and verified. Ready for Git commit/push or deployment configuration when authorized.
 
 ## Completed and verified
 
@@ -65,9 +65,17 @@ Proceed to Phase 8 — end-to-end integration and security testing against the l
 - Updated `TeacherDashboard`, `StudentDashboard`, and `AdminDashboard` with full sidebar navigation and nested routes.
 - Frontend verification: `npm.cmd --prefix Frontend run build` (`tsc -b && vite build`) succeeded with zero errors (`dist/assets/index-*.js`).
 
+## Completed in Phase 8 (Integration & Security Testing)
+
+- Executed live HTTP end-to-end tests against the running ASP.NET Core Web API (`EduHub.Presentation`) and local SQL Server `EduHub` database — **55/55 checks passed (0 failed)**:
+  - **Part 1 (37 passed):** health, 12 StudyYears, unauthenticated `401`, register Teacher 1/Teacher 2/Student 1/Assistant 1, duplicate phone `409`, wrong password `401`, valid login with ~15-minute access JWT, refresh token rotation (`200`), reuse of revoked old refresh token (`401`), logout revocation (`204`), refresh after logout (`401`), admin boundary `403` for student/teacher, TeacherSpace/Course/Section/Lesson creation & publishing, cross-teacher edit `403`, student delete `403`, Assistant default-denied (`403`) → `Allow` (`204`) → `Deny` overrides `Allow` (`403`), and exam/question creation & publishing.
+  - **Part 2 (18 passed):** PlatformAdmin role assignment, course commission configuration (`201`, required before enrollment), student Online enrollment (`201`), VodafoneCash payment creation (`201`), valid PNG receipt upload (`201`), cross-teacher receipt review blocked (`403`), owner accepts receipt (`204`), posts audience visibility after active Online enrollment (`OnlineOnly` + `Both` == 2, `OfflineOnly` hidden), mixed TrueFalse + Essay assessment attempt (`PartiallyGraded`), cross-teacher essay grading blocked (`403`), owner grades essay (`Complete`), and PlatformAdmin TeacherPlan creation (`201`).
+- Cleaned up all synthetic E2E test rows inside a transaction and verified clean database counts (`People: 0`, `UserAccounts: 0`, `TeacherSpaces: 0`, `Courses: 0`, `RefreshTokens: 0`, `StudyYears: 12`, `Roles: 3`, `Permissions: 10`).
+- Verified Frontend production build (`npm.cmd --prefix Frontend run build` — `tsc -b && vite build` passed with 0 errors).
+
 ## Next task
 
-Begin Phase 8 — end-to-end integration and security testing (register/login/refresh/logout, course purchase & receipt approval, assessment grading, assistant permissions, and admin workflows).
+Review and commit changes to Git if desired, create the first real `PlatformAdmin` account, and configure production hosting/Bunny Stream keys before launch.
 
 ## Notes
 

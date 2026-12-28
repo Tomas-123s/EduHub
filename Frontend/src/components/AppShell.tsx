@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, X } from 'lucide-react';
 import { EduHubLogo } from './EduHubLogo';
+import { ThemeToggle } from './ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 
 export interface NavItem {
@@ -130,10 +131,13 @@ export function AppShell({ title, subtitle, navItems, children }: AppShellProps)
             </div>
           </div>
 
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-            <span className="h-2 w-2 rounded-full bg-teal-500" />
-            متصل بالنظام
-          </span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <ThemeToggle />
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+              <span className="h-2 w-2 rounded-full bg-teal-500" />
+              متصل بالنظام
+            </span>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>

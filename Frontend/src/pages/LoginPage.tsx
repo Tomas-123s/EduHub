@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Loader2, Lock, Phone } from 'lucide-react';
 import { EduHubLogo } from '../components/EduHubLogo';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { getDefaultRouteForSession, useAuth } from '../context/AuthContext';
 import { ApiError } from '../api/client';
 
@@ -38,9 +39,12 @@ export function LoginPage() {
       {/* Right panel (Form) */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
-          <Link to="/" className="inline-block mb-8">
-            <EduHubLogo size="lg" subtitle="منصة التعليم المصرية" />
-          </Link>
+          <div className="flex items-center justify-between gap-3 mb-8">
+            <Link to="/" className="inline-block">
+              <EduHubLogo size="lg" subtitle="منصة التعليم المصرية" />
+            </Link>
+            <ThemeToggle />
+          </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
             <h1 className="text-2xl font-extrabold text-slate-900 mb-1.5">تسجيل الدخول</h1>

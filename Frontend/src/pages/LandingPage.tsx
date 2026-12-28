@@ -9,6 +9,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { EduHubLogo } from '../components/EduHubLogo';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { getDefaultRouteForSession, useAuth } from '../context/AuthContext';
 
 const features = [
@@ -61,6 +62,7 @@ export function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between gap-4">
           <EduHubLogo size="md" subtitle="منصة التعليم المصرية" />
           <div className="flex items-center gap-2.5">
+            <ThemeToggle />
             {isAuthenticated ? (
               <Link
                 to={dashboardRoute}
