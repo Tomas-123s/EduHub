@@ -1,0 +1,329 @@
+using EduHub.Business;
+using EduHub.Data;
+using EduHub.Data.Models;
+using EduHub.Presentation.DTOs;
+using EduHub.Presentation.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EduHub.Presentation.Controllers;
+
+[ApiController]
+[Route("api/courses")]
+[Authorize]
+public class CoursesController : ControllerBase
+{
+    private readonly DatabaseConnectionFactory _connectionFactory;
+    private readonly CourseService _courseService;
+    private readonly CourseContentService _contentService;
+    private readonly VideoService _videoService;
+    private readonly ApiAccessHelper _accessHelper;
+
+    public CoursesController(
+        DatabaseConnectionFactory connectionFactory,
+        CourseService courseService,
+        CourseContentService contentService,
+        VideoService videoService,
+        ApiAccessHelper accessHelper)
+    {
+        _connectionFactory = connectionFactory;
+        _courseService = courseService;
+        _contentService = contentService;
+        _videoService = videoService;
+        _accessHelper = accessHelper;
+    }
+
+    [HttpGet("/api/teacher-spaces/{teacherSpaceId:long}/courses")]
+    public async Task<ActionResult<PagedResult<Course>>> GetPageBySpace(
+        long teacherSpaceId,
+        [FromQuery] bool publishedOnly = false,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        return Ok(await _courseService.GetPageBySpaceAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            publishedOnly,
+            pageNumber,
+            pageSize,
+            cancellationToken));
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(
+        [FromBody] CreateCourseRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, request.TeacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        long courseId = await _courseService.CreateAsync(
+            _connectionFactory,
+            request.TeacherSpaceId,
+            request.Title,
+            request.Description,
+            request.OriginalPrice,
+            request.StudyYearIds,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { courseId });
+    }
+
+    [HttpPut("{courseId:long}")]
+    public async Task<IActionResult> Update(
+        long courseId,
+        [FromBody] UpdateCourseRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _courseService.UpdateAsync(
+            _connectionFactory,
+            courseId,
+            request.Title,
+            request.Description,
+            request.OriginalPrice,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Course not found." });
+    }
+
+    [HttpPut("{courseId:long}/published")]
+    public async Task<IActionResult> SetPublished(
+        long courseId,
+        [FromBody] SetPublishedRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _courseService.SetPublishedAsync(
+            _connectionFactory,
+            courseId,
+            request.IsPublished,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Course not found." });
+    }
+
+    [HttpDelete("{courseId:long}")]
+    public async Task<IActionResult> SoftDelete(long courseId, CancellationToken cancellationToken)
+    {
+        bool deleted = await _courseService.SoftDeleteAsync(_connectionFactory, courseId, cancellationToken);
+        return deleted ? NoContent() : NotFound(new { error = "Course not found." });
+    }
+
+    [HttpGet("{courseId:long}/study-years")]
+    public async Task<ActionResult<List<byte>>> GetStudyYears(long courseId, CancellationToken cancellationToken)
+    {
+        return Ok(await _courseService.GetStudyYearIdsAsync(_connectionFactory, courseId, cancellationToken));
+    }
+
+    [HttpPost("{courseId:long}/study-years/{studyYearId:int}")]
+    public async Task<IActionResult> AddStudyYear(
+        long courseId,
+        byte studyYearId,
+        CancellationToken cancellationToken)
+    {
+        bool added = await _courseService.AddStudyYearAsync(_connectionFactory, courseId, studyYearId, cancellationToken);
+        return added ? NoContent() : BadRequest(new { error = "Study year could not be added." });
+    }
+
+    [HttpDelete("{courseId:long}/study-years/{studyYearId:int}")]
+    public async Task<IActionResult> RemoveStudyYear(
+        long courseId,
+        byte studyYearId,
+        CancellationToken cancellationToken)
+    {
+        bool removed = await _courseService.RemoveStudyYearAsync(_connectionFactory, courseId, studyYearId, cancellationToken);
+        return removed ? NoContent() : NotFound(new { error = "Course study year mapping not found." });
+    }
+
+    [HttpGet("{courseId:long}/sections")]
+    public async Task<ActionResult<List<CourseSection>>> GetSections(long courseId, CancellationToken cancellationToken)
+    {
+        return Ok(await _contentService.GetSectionsAsync(_connectionFactory, courseId, cancellationToken));
+    }
+
+    [HttpPost("{courseId:long}/sections")]
+    public async Task<IActionResult> AddSection(
+        long courseId,
+        [FromBody] CreateSectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        long sectionId = await _contentService.AddSectionAsync(
+            _connectionFactory,
+            courseId,
+            request.Title,
+            request.Description,
+            request.SortOrder,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { courseSectionId = sectionId });
+    }
+
+    [HttpPut("sections/{courseSectionId:long}")]
+    public async Task<IActionResult> UpdateSection(
+        long courseSectionId,
+        [FromBody] CreateSectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _contentService.UpdateSectionAsync(
+            _connectionFactory,
+            courseSectionId,
+            request.Title,
+            request.Description,
+            request.SortOrder,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Course section not found." });
+    }
+
+    [HttpGet("sections/{courseSectionId:long}/lessons")]
+    public async Task<ActionResult<List<Lesson>>> GetLessons(long courseSectionId, CancellationToken cancellationToken)
+    {
+        return Ok(await _contentService.GetLessonsAsync(_connectionFactory, courseSectionId, cancellationToken));
+    }
+
+    [HttpPost("sections/{courseSectionId:long}/lessons")]
+    public async Task<IActionResult> AddLesson(
+        long courseSectionId,
+        [FromBody] CreateLessonRequest request,
+        CancellationToken cancellationToken)
+    {
+        long lessonId = await _contentService.AddLessonAsync(
+            _connectionFactory,
+            courseSectionId,
+            request.Title,
+            request.Description,
+            request.SortOrder,
+            request.IsPublished,
+            request.AvailableAt,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { lessonId });
+    }
+
+    [HttpPut("lessons/{lessonId:long}")]
+    public async Task<IActionResult> UpdateLesson(
+        long lessonId,
+        [FromBody] UpdateLessonRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _contentService.UpdateLessonAsync(
+            _connectionFactory,
+            lessonId,
+            request.Title,
+            request.Description,
+            request.SortOrder,
+            request.AvailableAt,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Lesson not found." });
+    }
+
+    [HttpPut("lessons/{lessonId:long}/published")]
+    public async Task<IActionResult> SetLessonPublished(
+        long lessonId,
+        [FromBody] SetPublishedRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _contentService.SetLessonPublishedAsync(
+            _connectionFactory,
+            lessonId,
+            request.IsPublished,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Lesson not found." });
+    }
+
+    [HttpGet("lessons/{lessonId:long}/videos")]
+    public async Task<ActionResult<List<Video>>> GetVideos(long lessonId, CancellationToken cancellationToken)
+    {
+        return Ok(await _videoService.GetByLessonAsync(_connectionFactory, lessonId, cancellationToken));
+    }
+
+    [HttpPost("lessons/{lessonId:long}/videos")]
+    public async Task<IActionResult> CreateVideo(
+        long lessonId,
+        [FromBody] CreateVideoRequest request,
+        CancellationToken cancellationToken)
+    {
+        long videoId = await _videoService.CreateAsync(
+            _connectionFactory,
+            lessonId,
+            request.Title,
+            request.ProviderVideoId,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { videoId });
+    }
+
+    [HttpPut("videos/{videoId:long}/provider-id")]
+    public async Task<IActionResult> SetProviderVideoId(
+        long videoId,
+        [FromBody] SetProviderVideoIdRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _videoService.SetProviderVideoIdAsync(
+            _connectionFactory,
+            videoId,
+            request.ProviderVideoId,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Video not found." });
+    }
+
+    [HttpPut("videos/{videoId:long}/status")]
+    public async Task<IActionResult> UpdateVideoStatus(
+        long videoId,
+        [FromBody] UpdateVideoStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _videoService.UpdateProcessingStatusAsync(
+            _connectionFactory,
+            videoId,
+            request.ProcessingStatus,
+            request.ProviderStorageGB,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Video not found." });
+    }
+
+    [HttpPost("videos/{videoId:long}/request-delete")]
+    public async Task<IActionResult> RequestVideoDelete(long videoId, CancellationToken cancellationToken)
+    {
+        bool updated = await _videoService.RequestDeletionAsync(_connectionFactory, videoId, cancellationToken);
+        return updated ? NoContent() : NotFound(new { error = "Video not found." });
+    }
+
+    [HttpPost("videos/{videoId:long}/delete-failure")]
+    public async Task<IActionResult> RecordVideoDeleteFailure(
+        long videoId,
+        [FromBody] RecordVideoDeleteFailureRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _videoService.RecordDeleteFailureAsync(
+            _connectionFactory,
+            videoId,
+            request.ErrorMessage,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Video not found." });
+    }
+
+    [HttpPost("videos/{videoId:long}/confirm-deleted")]
+    public async Task<IActionResult> ConfirmVideoDeleted(long videoId, CancellationToken cancellationToken)
+    {
+        bool updated = await _videoService.ConfirmDeletedAsync(_connectionFactory, videoId, cancellationToken);
+        return updated ? NoContent() : NotFound(new { error = "Video not found." });
+    }
+
+    [HttpGet("videos/{videoId:long}/can-play")]
+    public async Task<IActionResult> CanPlayVideo(long videoId, CancellationToken cancellationToken)
+    {
+        bool allowed = await _videoService.CanPlayVideoAsync(
+            _connectionFactory,
+            User.GetPersonId(),
+            videoId,
+            DateTime.UtcNow,
+            cancellationToken);
+
+        return Ok(new { videoId, canPlay = allowed });
+    }
+}

@@ -1,0 +1,212 @@
+using EduHub.Business;
+using EduHub.Data;
+using EduHub.Data.Models;
+using EduHub.Presentation.DTOs;
+using EduHub.Presentation.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EduHub.Presentation.Controllers;
+
+[ApiController]
+[Route("api/course-payments")]
+[Authorize]
+public class CoursePaymentsController : ControllerBase
+{
+    private readonly DatabaseConnectionFactory _connectionFactory;
+    private readonly CoursePaymentService _paymentService;
+    private readonly DiscountService _discountService;
+    private readonly ApiAccessHelper _accessHelper;
+
+    public CoursePaymentsController(
+        DatabaseConnectionFactory connectionFactory,
+        CoursePaymentService paymentService,
+        DiscountService discountService,
+        ApiAccessHelper accessHelper)
+    {
+        _connectionFactory = connectionFactory;
+        _paymentService = paymentService;
+        _discountService = discountService;
+        _accessHelper = accessHelper;
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> CreatePayment(
+        [FromBody] CreateCoursePaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        long paymentId = await _paymentService.CreatePaymentAsync(
+            _connectionFactory,
+            request.CourseEnrollmentId,
+            request.PaymentMethod,
+            request.DiscountId,
+            DateTime.UtcNow,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { coursePaymentId = paymentId });
+    }
+
+    [HttpPost("{coursePaymentId:long}/confirm-cash")]
+    public async Task<IActionResult> ConfirmOfflineCash(
+        long coursePaymentId,
+        [FromBody] ConfirmOfflineCashRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool confirmed = await _paymentService.ConfirmOfflineCashAsync(
+            _connectionFactory,
+            coursePaymentId,
+            User.GetPersonId(),
+            request.Notes,
+            cancellationToken);
+
+        return confirmed ? NoContent() : NotFound(new { error = "Course payment not found." });
+    }
+
+    [HttpPost("{coursePaymentId:long}/receipts")]
+    [RequestSizeLimit(ReceiptImageProcessor.MaxInputBytes + 1024 * 1024)]
+    public async Task<IActionResult> SubmitReceipt(
+        long coursePaymentId,
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        byte[] bytes = await FormFileHelper.ReadBytesAsync(file, ReceiptImageProcessor.MaxInputBytes, cancellationToken);
+        long receiptId = await _paymentService.SubmitReceiptAsync(
+            _connectionFactory,
+            coursePaymentId,
+            bytes,
+            file.ContentType,
+            file.FileName,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { coursePaymentReceiptId = receiptId });
+    }
+
+    [HttpPost("receipts/{receiptId:long}/review")]
+    public async Task<IActionResult> ReviewReceipt(
+        long receiptId,
+        [FromBody] ReviewReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool reviewed = await _paymentService.ReviewReceiptAsync(
+            _connectionFactory,
+            receiptId,
+            User.GetPersonId(),
+            request.Accept,
+            request.ReviewNotes,
+            cancellationToken);
+
+        return reviewed ? NoContent() : NotFound(new { error = "Receipt not found." });
+    }
+
+    [HttpGet("{coursePaymentId:long}/receipts")]
+    public async Task<ActionResult<List<ReceiptMetadataResponse>>> GetReceipts(
+        long coursePaymentId,
+        CancellationToken cancellationToken)
+    {
+        List<CoursePaymentReceipt> receipts = await _paymentService.GetReceiptsAsync(
+            _connectionFactory,
+            coursePaymentId,
+            cancellationToken);
+
+        List<ReceiptMetadataResponse> result = receipts.Select(r => new ReceiptMetadataResponse(
+            r.CoursePaymentReceiptId,
+            r.ImageContentType,
+            r.OriginalFileName,
+            r.Status,
+            r.SubmittedAt,
+            r.ReviewedByPersonId,
+            r.ReviewerNameSnapshot,
+            r.ReviewedAt,
+            r.ReviewNotes,
+            r.ImageDeleteAfter,
+            r.ImageDeletedAt,
+            r.ImageData is not null && r.ImageData.Length > 0)).ToList();
+
+        return Ok(result);
+    }
+
+    [HttpGet("/api/teacher-spaces/{teacherSpaceId:long}/discounts")]
+    public async Task<ActionResult<List<Discount>>> GetDiscounts(
+        long teacherSpaceId,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        return Ok(await _discountService.GetBySpaceAsync(_connectionFactory, teacherSpaceId, cancellationToken));
+    }
+
+    [HttpPost("/api/discounts")]
+    public async Task<IActionResult> CreateDiscount(
+        [FromBody] CreateDiscountRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, request.TeacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        long discountId = await _discountService.CreateAsync(
+            _connectionFactory,
+            request.TeacherSpaceId,
+            request.Name,
+            request.DiscountType,
+            request.DiscountValue,
+            request.StartsAt,
+            request.ExpiresAt,
+            request.IsActive,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { discountId });
+    }
+
+    [HttpPut("/api/discounts/{discountId:long}")]
+    public async Task<IActionResult> UpdateDiscount(
+        long discountId,
+        [FromBody] UpdateDiscountRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _discountService.UpdateAsync(
+            _connectionFactory,
+            discountId,
+            request.Name,
+            request.DiscountType,
+            request.DiscountValue,
+            request.StartsAt,
+            request.ExpiresAt,
+            request.IsActive,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Discount not found." });
+    }
+
+    [HttpPut("/api/discounts/{discountId:long}/active")]
+    public async Task<IActionResult> SetDiscountActive(
+        long discountId,
+        [FromBody] SetActiveRequest request,
+        CancellationToken cancellationToken)
+    {
+        bool updated = await _discountService.SetActiveAsync(
+            _connectionFactory,
+            discountId,
+            request.IsActive,
+            cancellationToken);
+
+        return updated ? NoContent() : NotFound(new { error = "Discount not found." });
+    }
+
+    [HttpPost("/api/discounts/{discountId:long}/courses/{courseId:long}")]
+    public async Task<IActionResult> AddDiscountCourse(
+        long discountId,
+        long courseId,
+        CancellationToken cancellationToken)
+    {
+        bool added = await _discountService.AddCourseAsync(_connectionFactory, discountId, courseId, cancellationToken);
+        return added ? NoContent() : BadRequest(new { error = "Course could not be added to discount." });
+    }
+
+    [HttpDelete("/api/discounts/{discountId:long}/courses/{courseId:long}")]
+    public async Task<IActionResult> RemoveDiscountCourse(
+        long discountId,
+        long courseId,
+        CancellationToken cancellationToken)
+    {
+        bool removed = await _discountService.RemoveCourseAsync(_connectionFactory, discountId, courseId, cancellationToken);
+        return removed ? NoContent() : NotFound(new { error = "Discount course mapping not found." });
+    }
+}

@@ -1,0 +1,133 @@
+using EduHub.Business;
+using EduHub.Data;
+using EduHub.Data.Models;
+using EduHub.Presentation.DTOs;
+using EduHub.Presentation.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EduHub.Presentation.Controllers;
+
+[ApiController]
+[Route("api/teacher-spaces/{teacherSpaceId:long}/members")]
+[Authorize]
+public class SpaceMembersController : ControllerBase
+{
+    private readonly DatabaseConnectionFactory _connectionFactory;
+    private readonly SpaceMembershipService _membershipService;
+    private readonly ApiAccessHelper _accessHelper;
+
+    public SpaceMembersController(
+        DatabaseConnectionFactory connectionFactory,
+        SpaceMembershipService membershipService,
+        ApiAccessHelper accessHelper)
+    {
+        _connectionFactory = connectionFactory;
+        _membershipService = membershipService;
+        _accessHelper = accessHelper;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<List<SpaceMember>>> GetMembers(
+        long teacherSpaceId,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        return Ok(await _membershipService.GetMembersAsync(_connectionFactory, teacherSpaceId, cancellationToken));
+    }
+
+    [HttpGet("active/{personId:long}")]
+    public async Task<ActionResult<SpaceMember>> GetActiveMembership(
+        long teacherSpaceId,
+        long personId,
+        CancellationToken cancellationToken)
+    {
+        long actorPersonId = User.GetPersonId();
+        if (actorPersonId != personId)
+        {
+            await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, actorPersonId, cancellationToken);
+        }
+
+        SpaceMember? member = await _membershipService.GetActiveMembershipAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            personId,
+            cancellationToken);
+
+        return member is null ? NotFound(new { error = "Active membership not found." }) : Ok(member);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> AddMember(
+        long teacherSpaceId,
+        [FromBody] AddSpaceMemberRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        long memberId = await _membershipService.AddMemberAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            request.PersonId,
+            request.RoleId,
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { spaceMemberId = memberId });
+    }
+
+    [HttpPost("{spaceMemberId:long}/end")]
+    public async Task<IActionResult> EndMembership(
+        long teacherSpaceId,
+        long spaceMemberId,
+        [FromBody] EndSpaceMemberRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        bool ended = await _membershipService.EndMembershipAsync(
+            _connectionFactory,
+            spaceMemberId,
+            request.NewStatus,
+            cancellationToken);
+
+        return ended ? NoContent() : NotFound(new { error = "Space member not found." });
+    }
+
+    [HttpPost("{spaceMemberId:long}/permissions")]
+    public async Task<IActionResult> SetPermissionOverride(
+        long teacherSpaceId,
+        long spaceMemberId,
+        [FromBody] SetPermissionOverrideRequest request,
+        CancellationToken cancellationToken)
+    {
+        long actorPersonId = User.GetPersonId();
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, actorPersonId, cancellationToken);
+
+        bool saved = await _membershipService.SetPermissionOverrideAsync(
+            _connectionFactory,
+            spaceMemberId,
+            request.PermissionId,
+            request.Effect,
+            actorPersonId,
+            cancellationToken);
+
+        return saved ? NoContent() : NotFound(new { error = "Space member not found." });
+    }
+
+    [HttpDelete("{spaceMemberId:long}/permissions/{spaceMemberPermissionId:long}")]
+    public async Task<IActionResult> RemovePermissionOverride(
+        long teacherSpaceId,
+        long spaceMemberId,
+        long spaceMemberPermissionId,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+
+        bool removed = await _membershipService.RemovePermissionOverrideAsync(
+            _connectionFactory,
+            spaceMemberPermissionId,
+            cancellationToken);
+
+        return removed ? NoContent() : NotFound(new { error = "Permission override not found." });
+    }
+}
