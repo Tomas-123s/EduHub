@@ -3,29 +3,26 @@ import {
   Archive,
   Building2,
   Calendar,
-  CreditCard,
   LayoutDashboard,
-  Percent,
   Shield,
   User,
+  Wallet,
 } from 'lucide-react';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
 import { AdminSpacesPage } from './admin/AdminSpacesPage';
-import { AdminPlansPage } from './admin/AdminPlansPage';
 import { AdminRolesPage } from './admin/AdminRolesPage';
 import { AdminAcademicPage } from './admin/AdminAcademicPage';
-import { AdminCommissionsPage } from './admin/AdminCommissionsPage';
+import { AdminUsageFeesPage } from './admin/AdminUsageFeesPage';
 import { AdminPreservationPage } from './admin/AdminPreservationPage';
 import { apiRequest } from '../api/client';
-import type { PagedResult, TeacherPlan, TeacherSpace } from '../types/api';
+import type { PagedResult, TeacherSpace } from '../types/api';
 
 const navItems: NavItem[] = [
   { label: 'نظرة عامة', to: '/admin', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
   { label: 'المساحات والحظر', to: '/admin/spaces', icon: <Building2 className="h-4 w-4" /> },
-  { label: 'الخطط والاشتراكات', to: '/admin/plans', icon: <CreditCard className="h-4 w-4" /> },
-  { label: 'العمولات الشهرية', to: '/admin/commissions', icon: <Percent className="h-4 w-4" /> },
+  { label: 'رسوم المنصة', to: '/admin/fees', icon: <Wallet className="h-4 w-4" /> },
   { label: 'الحفظ السنوي', to: '/admin/preservation', icon: <Archive className="h-4 w-4" /> },
   { label: 'السنوات الأكاديمية', to: '/admin/academic', icon: <Calendar className="h-4 w-4" /> },
   { label: 'الأدوار والصلاحيات', to: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
@@ -34,15 +31,11 @@ const navItems: NavItem[] = [
 
 function AdminOverview() {
   const [spaces, setSpaces] = useState<PagedResult<TeacherSpace> | null>(null);
-  const [plans, setPlans] = useState<TeacherPlan[]>([]);
 
   useEffect(() => {
     apiRequest<PagedResult<TeacherSpace>>('/api/teacher-spaces?pageNumber=1&pageSize=20')
       .then(setSpaces)
       .catch(() => setSpaces(null));
-    apiRequest<TeacherPlan[]>('/api/plans')
-      .then(setPlans)
-      .catch(() => setPlans([]));
   }, []);
 
   return (
@@ -59,10 +52,10 @@ function AdminOverview() {
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
           <div className="h-10 w-10 rounded-xl bg-teal-50 flex items-center justify-center mb-3">
-            <CreditCard className="h-5 w-5 text-teal-600" />
+            <Wallet className="h-5 w-5 text-teal-600" />
           </div>
-          <div className="text-xs font-semibold text-slate-500">خطط الاشتراك</div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-1">{plans.length}</div>
+          <div className="text-xs font-semibold text-slate-500">رسوم استخدام المنصة</div>
+          <div className="text-sm font-extrabold text-slate-900 mt-2">طلاب وفيديوهات</div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
           <div className="h-10 w-10 rounded-xl bg-indigo-50 flex items-center justify-center mb-3">
@@ -110,12 +103,11 @@ function AdminOverview() {
 
 export function AdminDashboard() {
   return (
-    <AppShell title="لوحة إدارة المنصة" subtitle="إدارة المعلمين والخطط والعمولات" navItems={navItems}>
+    <AppShell title="لوحة إدارة المنصة" subtitle="إدارة المعلمين ورسوم استخدام المنصة" navItems={navItems}>
       <Routes>
         <Route index element={<AdminOverview />} />
         <Route path="spaces" element={<AdminSpacesPage />} />
-        <Route path="plans" element={<AdminPlansPage />} />
-        <Route path="commissions" element={<AdminCommissionsPage />} />
+        <Route path="fees" element={<AdminUsageFeesPage />} />
         <Route path="preservation" element={<AdminPreservationPage />} />
         <Route path="academic" element={<AdminAcademicPage />} />
         <Route path="roles" element={<AdminRolesPage />} />

@@ -11,6 +11,7 @@ namespace EduHub.Presentation.Controllers;
 [ApiController]
 [Route("api/admin/commissions")]
 [Authorize]
+[NonController]
 public class AdminCommissionsController : ControllerBase
 {
     private readonly DatabaseConnectionFactory _connectionFactory;

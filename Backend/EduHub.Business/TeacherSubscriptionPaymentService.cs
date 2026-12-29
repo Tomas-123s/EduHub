@@ -9,21 +9,36 @@ namespace EduHub.Business;
 public class TeacherSubscriptionPaymentService
 {
     private readonly AuthorizationService _authorizationService;
+    private readonly TeacherPlanDiscountService _planDiscountService;
 
-    public TeacherSubscriptionPaymentService(AuthorizationService authorizationService)
+    public TeacherSubscriptionPaymentService(
+        AuthorizationService authorizationService,
+        TeacherPlanDiscountService planDiscountService)
     {
         ArgumentNullException.ThrowIfNull(authorizationService);
+        ArgumentNullException.ThrowIfNull(planDiscountService);
         _authorizationService = authorizationService;
+        _planDiscountService = planDiscountService;
     }
 
     /// <summary>
     /// Creates a Pending payment snapshot for a subscription.
     /// </summary>
-    public async Task<long> CreatePaymentAsync(DatabaseConnectionFactory connectionFactory, long teacherSubscriptionId, CancellationToken cancellationToken = default)
+    public async Task<long> CreatePaymentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSubscriptionId,
+        CancellationToken cancellationToken = default,
+        long? teacherPlanDiscountId = null)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        TeacherSubscription? subscription = await TeacherSubscription.GetByIdAsync(connectionFactory, teacherSubscriptionId, cancellationToken: cancellationToken);
+        await using DatabaseTransaction transaction =
+            await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+
+        TeacherSubscription? subscription = await TeacherSubscription.GetByIdAsync(
+            transaction,
+            teacherSubscriptionId,
+            cancellationToken);
         if (subscription is null)
         {
             throw new InvalidOperationException("The subscription does not exist.");
@@ -31,24 +46,46 @@ public class TeacherSubscriptionPaymentService
 
         TeacherSubscriptionPayment? existingPayment =
             await TeacherSubscriptionPayment.GetNonCancelledByTeacherSubscriptionIdAsync(
-                connectionFactory,
+                transaction,
                 teacherSubscriptionId,
-                cancellationToken: cancellationToken);
+                cancellationToken);
         if (existingPayment is not null)
         {
             throw new InvalidOperationException("This subscription already has a payment record.");
         }
 
-        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, subscription.TeacherSpaceId, cancellationToken: cancellationToken);
-        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(connectionFactory, subscription.TeacherPlanId, cancellationToken: cancellationToken);
-        Person? teacher = space is null ? null : await Person.GetByIdAsync(connectionFactory, space.OwnerPersonId, cancellationToken: cancellationToken);
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(
+            transaction,
+            subscription.TeacherSpaceId,
+            cancellationToken);
+        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(
+            transaction,
+            subscription.TeacherPlanId,
+            cancellationToken);
+        Person? teacher = space is null
+            ? null
+            : await Person.GetByIdAsync(transaction, space.OwnerPersonId, cancellationToken);
         if (space is null || plan is null || teacher is null)
         {
             throw new InvalidOperationException("Subscription snapshot data is incomplete.");
         }
 
-        return await TeacherSubscriptionPayment.InsertAsync(
-            connectionFactory,
+        TeacherPlanDiscount? appliedDiscount = null;
+        decimal discountAmount = 0m;
+        if (teacherPlanDiscountId.HasValue)
+        {
+            (appliedDiscount, discountAmount) = await _planDiscountService.ValidateAndCalculateAsync(
+                transaction,
+                teacherPlanDiscountId.Value,
+                plan.TeacherPlanId,
+                space.TeacherSpaceId,
+                plan.Price,
+                DateTime.UtcNow,
+                cancellationToken);
+        }
+
+        long paymentId = await TeacherSubscriptionPayment.InsertAsync(
+            transaction,
             new TeacherSubscriptionPayment
             {
                 TeacherSubscriptionId = subscription.TeacherSubscriptionId,
@@ -58,9 +95,17 @@ public class TeacherSubscriptionPaymentService
                 TeacherNameSnapshot = teacher.FullName,
                 TeacherPhoneSnapshot = teacher.Phone,
                 PlanNameSnapshot = plan.Name,
-                AmountSnapshot = plan.Price,
+                AmountSnapshot = plan.Price - discountAmount,
+                AppliedDiscountId = appliedDiscount?.TeacherPlanDiscountId,
+                OriginalAmountSnapshot = plan.Price,
+                DiscountTypeSnapshot = appliedDiscount?.DiscountType,
+                DiscountValueSnapshot = appliedDiscount?.DiscountValue,
+                DiscountAmountSnapshot = discountAmount,
                 Status = "Pending"
-            }, cancellationToken: cancellationToken);
+            }, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return paymentId;
     }
 
     /// <summary>

@@ -22,6 +22,8 @@ public class SpaceMember
 
     public DateTime? EndedAt { get; set; }
 
+    public DateTime? AccessExpiresAt { get; set; }
+
     /// <summary>
     /// Returns all rows from dbo.SpaceMembers ordered by primary key.
     /// </summary>
@@ -53,7 +55,7 @@ public class SpaceMember
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             ORDER BY SpaceMemberId;";
 
@@ -83,7 +85,8 @@ public class SpaceMember
             SELECT COUNT(*)
             FROM dbo.SpaceMembers sm
             INNER JOIN dbo.StudentProfiles sp ON sp.PersonId = sm.PersonId
-            WHERE sm.TeacherSpaceId = @TeacherSpaceId AND sm.Status = N'Active';";
+            WHERE sm.TeacherSpaceId = @TeacherSpaceId AND sm.Status = N'Active'
+              AND (sm.AccessExpiresAt IS NULL OR sm.AccessExpiresAt > SYSUTCDATETIME());";
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
@@ -125,7 +128,7 @@ public class SpaceMember
         long spaceMemberId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE SpaceMemberId = @SpaceMemberId;";
 
@@ -176,9 +179,9 @@ public class SpaceMember
         ArgumentNullException.ThrowIfNull(entity);
 
         const string sql = @"
-            INSERT INTO dbo.SpaceMembers (TeacherSpaceId, PersonId, RoleId, Status, EndedAt)
+            INSERT INTO dbo.SpaceMembers (TeacherSpaceId, PersonId, RoleId, Status, EndedAt, AccessExpiresAt)
             OUTPUT INSERTED.SpaceMemberId
-            VALUES (@TeacherSpaceId, @PersonId, @RoleId, @Status, @EndedAt);";
+            VALUES (@TeacherSpaceId, @PersonId, @RoleId, @Status, @EndedAt, @AccessExpiresAt);";
 
 
         await using SqlCommand command = new SqlCommand(sql, connection, transaction);
@@ -187,6 +190,7 @@ public class SpaceMember
         AddParameter(command, "@RoleId", SqlDbType.BigInt, entity.RoleId);
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@EndedAt", SqlDbType.DateTime2, entity.EndedAt);
+        AddParameter(command, "@AccessExpiresAt", SqlDbType.DateTime2, entity.AccessExpiresAt);
 
         object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
@@ -237,7 +241,8 @@ public class SpaceMember
             RoleId = @RoleId,
             Status = @Status,
             JoinedAt = @JoinedAt,
-            EndedAt = @EndedAt
+            EndedAt = @EndedAt,
+            AccessExpiresAt = @AccessExpiresAt
             WHERE SpaceMemberId = @SpaceMemberId;";
 
 
@@ -248,6 +253,7 @@ public class SpaceMember
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@JoinedAt", SqlDbType.DateTime2, entity.JoinedAt);
         AddParameter(command, "@EndedAt", SqlDbType.DateTime2, entity.EndedAt);
+        AddParameter(command, "@AccessExpiresAt", SqlDbType.DateTime2, entity.AccessExpiresAt);
         AddParameter(command, "@SpaceMemberId", SqlDbType.BigInt, entity.SpaceMemberId);
 
         return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
@@ -305,7 +311,7 @@ public class SpaceMember
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE TeacherSpaceId = @TeacherSpaceId
             ORDER BY SpaceMemberId;";
@@ -334,9 +340,10 @@ public class SpaceMember
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE TeacherSpaceId = @TeacherSpaceId AND Status = N'Active'
+              AND (AccessExpiresAt IS NULL OR AccessExpiresAt > SYSUTCDATETIME())
             ORDER BY SpaceMemberId;";
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
@@ -364,7 +371,7 @@ public class SpaceMember
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId
             ORDER BY SpaceMemberId;";
@@ -397,7 +404,7 @@ public class SpaceMember
         ArgumentNullException.ThrowIfNull(transaction);
 
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId
             ORDER BY SpaceMemberId;";
@@ -426,9 +433,10 @@ public class SpaceMember
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId AND Status = N'Active'
+              AND (AccessExpiresAt IS NULL OR AccessExpiresAt > SYSUTCDATETIME())
             ORDER BY SpaceMemberId DESC;";
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
@@ -458,9 +466,10 @@ public class SpaceMember
         ArgumentNullException.ThrowIfNull(transaction);
 
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt
+            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
             FROM dbo.SpaceMembers
             WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId AND Status = N'Active'
+              AND (AccessExpiresAt IS NULL OR AccessExpiresAt > SYSUTCDATETIME())
             ORDER BY SpaceMemberId DESC;";
 
         await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
@@ -474,6 +483,32 @@ public class SpaceMember
         }
 
         return MapSpaceMember(reader);
+    }
+
+    /// <summary>
+    /// Ends an expired, time-limited membership before a new coupon membership is added.
+    /// </summary>
+    public static async Task<int> EndExpiredMembershipAsync(
+        DatabaseTransaction transaction,
+        long teacherSpaceId,
+        long personId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        const string sql = @"
+            UPDATE dbo.SpaceMembers
+            SET Status = N'Ended', EndedAt = AccessExpiresAt
+            WHERE TeacherSpaceId = @TeacherSpaceId AND PersonId = @PersonId
+              AND Status = N'Active' AND AccessExpiresAt IS NOT NULL
+              AND AccessExpiresAt <= @NowUtc;";
+
+        await using SqlCommand command = new SqlCommand(sql, transaction.Connection, transaction.Transaction);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+        AddParameter(command, "@NowUtc", SqlDbType.DateTime2, nowUtc);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static SpaceMember MapSpaceMember(SqlDataReader reader)
@@ -487,6 +522,7 @@ public class SpaceMember
             Status = reader.GetString(4),
             JoinedAt = reader.GetDateTime(5),
             EndedAt = reader.IsDBNull(6) ? null : reader.GetDateTime(6),
+            AccessExpiresAt = reader.FieldCount > 7 && !reader.IsDBNull(7) ? reader.GetDateTime(7) : null,
         };
     }
 

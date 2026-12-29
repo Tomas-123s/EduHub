@@ -2,11 +2,11 @@
 
 ## Current phase
 
-Phase 8 — Integration and security testing (complete and verified).
+Implementation of the approved teacher usage-fee change (database script prepared; backend and frontend work in progress).
 
 ## Current task
 
-All 8 project phases are complete and verified. Ready for Git commit/push or deployment configuration when authorized.
+On 2026-12-30, the user requested replacing new teacher plans/subscriptions and the old commission model with prepaid offline coupons, split online course payments, and per-video fees. Existing legacy financial history is retained. The user asked to defer further BRD changes until the end of implementation. `Database/Scripts/10_AddUsageBasedTeacherFees.sql` is prepared but has not been run against SQL Server. Backend implementation now includes admin fee settings, online fee snapshots, per-video fee snapshots, monthly usage statement generation, and teacher statement viewing. Offline coupon purchase/redemption and the payment gateway callback/settlement flows are still incomplete.
 
 ## Completed and verified
 
@@ -75,7 +75,12 @@ All 8 project phases are complete and verified. Ready for Git commit/push or dep
 
 ## Next task
 
-Review and commit changes to Git if desired, create the first real `PlatformAdmin` account, and configure production hosting/Bunny Stream keys before launch.
+Complete the offline coupon batch purchase and redemption flow, then implement and connect verified Paymob callbacks for online payments and usage-statement settlements. After implementation is complete, reconcile/update the BRD only when the user asks. Do not run SQL scripts against the user's database.
+
+## Current blocking decisions
+
+- Paymob merchant configuration and connected merchant identifiers are required for real split settlement; no secrets or identifiers are committed to source control.
+- Coupon expiry/refund rules and whether one month means 30 days or a calendar month remain unspecified.
 
 ## Notes
 

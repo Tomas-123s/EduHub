@@ -307,34 +307,23 @@ public class CoursesController : ControllerBase
         if (request.ProviderStorageGB is > 0)
         {
             Lesson? lesson = await Lesson.GetByIdAsync(_connectionFactory, lessonId, cancellationToken);
-            if (lesson is not null)
+            CourseSection? section = lesson is null
+                ? null
+                : await CourseSection.GetByIdAsync(_connectionFactory, lesson.CourseSectionId, cancellationToken);
+            Course? course = section is null
+                ? null
+                : await Course.GetByIdAsync(_connectionFactory, section.CourseId, cancellationToken);
+
+            if (course is not null && !await _quotaService.CanAddAsync(
+                    _connectionFactory,
+                    course.TeacherSpaceId,
+                    "StorageGB",
+                    request.ProviderStorageGB.Value,
+                    cancellationToken))
             {
-                CourseSection? section = await CourseSection.GetByIdAsync(_connectionFactory, lesson.CourseSectionId, cancellationToken);
-                if (section is not null)
-                {
-                    Course? course = await Course.GetByIdAsync(_connectionFactory, section.CourseId, cancellationToken);
-                    if (course is not null)
-                    {
-                        TeacherSubscription? activeSub = await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
-                            _connectionFactory, course.TeacherSpaceId, cancellationToken);
-                        if (activeSub is not null)
-                        {
-                            bool canAdd = await _quotaService.CanAddAsync(
-                                _connectionFactory,
-                                course.TeacherSpaceId,
-                                "StorageGB",
-                                request.ProviderStorageGB.Value,
-                                cancellationToken);
-                            if (!canAdd)
-                            {
-                                return Conflict(new { error = "مساحة رفع الفيديوهات في الباقة غير كافية لهذا الفيديو." });
-                            }
-                        }
-                    }
-                }
+                return Conflict(new { error = "The TeacherSpace storage limit would be exceeded." });
             }
         }
-
         long videoId = await _videoService.CreateAsync(
             _connectionFactory,
             lessonId,

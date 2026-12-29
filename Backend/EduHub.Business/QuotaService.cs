@@ -4,8 +4,8 @@ using EduHub.Data.Models;
 namespace EduHub.Business;
 
 /// <summary>
-/// Resolves plan limits and teacher overrides, calculates usage, and enforces quotas.
-/// A null limit means unlimited. Inherit is different from Unlimited.
+/// Resolves PlatformAdmin's per-space overrides and calculates usage.
+/// With no teacher plans, an absent or Inherit override means unlimited.
 /// </summary>
 public class QuotaService
 {
@@ -32,13 +32,6 @@ public class QuotaService
         ArgumentNullException.ThrowIfNull(connectionFactory);
         string cleanLimitType = ValidateLimitType(limitType);
 
-        TeacherSubscription subscription = await GetRequiredActiveSubscriptionAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
-        TeacherPlan? plan = await TeacherPlan.GetByIdAsync(connectionFactory, subscription.TeacherPlanId, cancellationToken: cancellationToken);
-        if (plan is null)
-        {
-            throw new InvalidOperationException("The active subscription references a missing plan.");
-        }
-
         TeacherQuotaOverride? quotaOverride = await TeacherQuotaOverride.GetByTeacherSpaceAndLimitTypeAsync(
             connectionFactory,
             teacherSpaceId,
@@ -59,14 +52,7 @@ public class QuotaService
             }
         }
 
-        return cleanLimitType switch
-        {
-            "Students" => plan.MaxStudents,
-            "Videos" => plan.MaxVideos,
-            "StorageGB" => plan.MaxStorageGB,
-            "Courses" => plan.MaxCourses,
-            _ => throw new ArgumentException("Unknown limit type.", nameof(limitType))
-        };
+        return null;
     }
 
     public async Task<int> GetStudentUsageAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
@@ -214,24 +200,6 @@ public class QuotaService
         existing.OverrideValue = overrideValue;
         existing.ChangedByPersonId = changedByPersonId;
         return await TeacherQuotaOverride.UpdateAsync(connectionFactory, existing, cancellationToken: cancellationToken);
-    }
-
-    private static async Task<TeacherSubscription> GetRequiredActiveSubscriptionAsync(
-        DatabaseConnectionFactory connectionFactory,
-        long teacherSpaceId,
-        CancellationToken cancellationToken = default)
-    {
-        TeacherSubscription? subscription = await TeacherSubscription.GetActiveByTeacherSpaceIdAsync(
-            connectionFactory,
-            teacherSpaceId,
-            cancellationToken: cancellationToken);
-
-        if (subscription is null)
-        {
-            throw new InvalidOperationException("The TeacherSpace does not have an Active subscription.");
-        }
-
-        return subscription;
     }
 
     private static async Task<List<Video>> GetActiveSpaceVideosAsync(

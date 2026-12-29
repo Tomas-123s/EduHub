@@ -19,7 +19,7 @@ Each teacher owns exactly one dedicated educational space called `TeacherSpace`.
 
 Students can join multiple TeacherSpaces and enroll in multiple courses across different teachers.
 
-The platform owner (PlatformAdmin) manages the entire system, including teacher accounts, subscriptions, plans, commissions, financial records, academic years, and platform operations.
+The platform owner (PlatformAdmin) manages the entire system, including teacher accounts, usage fees, financial records, academic years, and platform operations.
 
 EduHub is a shared platform with a common frontend and backend, not separate applications for each teacher.
 
@@ -37,9 +37,9 @@ EduHub is a shared platform with a common frontend and backend, not separate app
 3. Organize courses into sections and lessons.
 4. Support online and offline student enrollment.
 5. Manage course payments and receipt verification.
-6. Generate platform commission dues based on student enrollments.
+6. Collect platform fees from offline coupon batches, online student payments, and teacher video uploads.
 7. Support exams and homework with automatic and manual grading.
-8. Manage teacher subscriptions and configurable usage limits.
+8. Manage configurable platform usage fees and preserve academic and financial history.
 9. Preserve academic and financial history.
 10. Provide a secure and scalable system that can support thousands of users.
 
@@ -76,12 +76,10 @@ EduHub is a shared platform with a common frontend and backend, not separate app
 - Question images with compression.
 - Student assessment attempts and answers.
 - Teacher posts.
-- Teacher subscription plans.
-- Teacher subscriptions.
-- Usage quotas and individual overrides.
-- Platform commission management.
-- Monthly teacher commission dues.
-- Teacher commission payments and receipts.
+- Prepaid offline access coupons.
+- Platform fees on online student payments.
+- Per-video platform usage fees.
+- Teacher financial statements and fee payments.
 - Annual TeacherSpace data preservation.
 - Space suspension and reactivation.
 - Background processing for image expiration and cleanup.
@@ -303,9 +301,9 @@ The administrator can:
 - Manage users.
 - Manage teachers.
 - Manage TeacherSpaces.
-- Manage plans and subscriptions.
-- Manage commission settings.
-- Review financial receipts.
+- Configure platform fees.
+- Manage offline coupon batches and settlements.
+- Review financial records and gateway transactions.
 - Manage academic years.
 - Manage preservation records.
 - Suspend and reactivate spaces.
@@ -556,12 +554,13 @@ SQL Server stores video metadata and provider identifiers, not the video file by
 ## 8.2 Upload Workflow
 
 1. Teacher requests permission to upload a video.
-2. Backend verifies the teacher's permissions and subscription limits.
+2. Backend verifies the teacher's permissions and the applicable upload rules.
 3. Backend securely generates the required Bunny upload authorization.
 4. Frontend uploads directly to Bunny Stream.
 5. Backend stores the video metadata and Bunny provider ID.
 6. The system tracks processing status.
 7. Video becomes playable only after processing is complete.
+8. After a successful upload is recorded, create one video-fee record using the current configured fee snapshot.
 
 Never expose Bunny API secrets to React.
 
@@ -659,71 +658,43 @@ The backend must control transitions.
 
 ## 10.1 Payment Ownership
 
-IMPORTANT:
+Online student course payments use the selected payment gateway. At successful payment, the configured platform fee is allocated to EduHub and the remaining course payment is allocated to the teacher. The gateway must support this split-payment flow before it is selected for production.
 
-Students pay the teacher directly.
-
-EduHub does NOT receive the student's course payment as an intermediary.
-
-The platform records payment and verification information but does not collect the course price from the student.
+The gateway/provider is not yet selected. Do not assume provider capabilities or promise a specific settlement method until it is verified.
 
 ## 10.2 Payment Methods
 
-The agreed payment options are:
+Online student payments are processed through the payment gateway selected for EduHub. Offline student access is purchased by the teacher as prepaid, TeacherSpace-specific coupon batches; students redeem a coupon and do not pay the teacher for that offline access through this workflow.
 
-### Online Students
-
-- Fawry.
-- Vodafone Cash.
-
-### Offline Students
-
-- Cash paid directly to the teacher.
-
-The payment workflow and proof submission must be supported inside EduHub.
-
-Do not redirect the student to WhatsApp for receipt submission.
-
-The exact external payment provider integration is not selected.
+The exact external payment provider integration is not selected. Provider capabilities, payment confirmation callbacks, split settlement, and refund handling must be verified before implementation.
 
 ## 10.3 Payment Workflow
 
-1. Student enrolls in a course.
-2. Student sees the course payment amount.
-3. Student pays the teacher directly using the applicable payment method.
-4. Student uploads payment proof inside EduHub where required.
-5. The receipt is stored and marked Pending.
-6. Teacher reviews the payment.
-7. Teacher accepts or rejects the payment.
-8. If accepted, the payment becomes Confirmed.
-9. The enrollment becomes active and course access is granted.
-10. If rejected, the student may submit another receipt attempt.
-
-Offline cash payments may be recorded and confirmed by the teacher through the platform.
+1. Student chooses an Online course enrollment and sees the amount due.
+2. Student pays through the configured gateway.
+3. After confirmed payment, the gateway allocates the platform fee and teacher share according to the applicable fee setting.
+4. EduHub stores the provider transaction identifiers, payment status, and immutable fee/payment snapshots.
+5. Confirmed payment grants the course access allowed by the enrollment rules.
 
 ## 10.4 Payment Rules
 
 - One full payment per course enrollment.
 - No installments or partial payments in V1.
-- Uploading a receipt does not activate the course.
-- Only confirmed payment activates course access.
-- A rejected receipt must not overwrite a previous receipt.
-- Each submission attempt is a separate record.
-- Payment history must remain available.
+- Only gateway-confirmed payment activates paid course access.
+- Repeated or delayed gateway notifications must not create a duplicate payment or fee split.
+- Payment and fee history must remain available.
 
 ## 10.5 Payment Records
 
-Preserve:
+Preserve for online course payments:
 
 - Original price.
 - Discount amount.
 - Final amount.
 - Payment status.
 - Payment method.
-- Submission time.
-- Review time.
-- Reviewing teacher.
-- Review notes.
+- Gateway transaction identifiers and timestamps.
+- Platform fee type, value, amount, and teacher share snapshots.
 
 ---
 
@@ -741,7 +712,7 @@ The application must validate image content and size.
 
 ## 11.2 Receipt Retention
 
-For student course-payment receipts:
+For historical student course-payment receipts and any payment workflows that still require manual review:
 
 - Pending receipts must remain stored until the teacher reviews them.
 - The 7-day retention period starts only after the teacher accepts or rejects the receipt.
@@ -968,333 +939,89 @@ Audience filtering must be enforced by the backend.
 
 ---
 
-# 15. Teacher Plans and Subscriptions
+# 15. Teacher Usage Fees and Offline Access Coupons
 
-## 15.1 Teacher Plans
+Teacher plans and teacher subscription purchases are discontinued for new activity. PlatformAdmin no longer creates, sells, renews, or discounts teacher plans. Existing plan, subscription, payment, and discount records remain available as historical financial records and must not be deleted.
 
-PlatformAdmin manages teacher subscription plans.
+The new teacher charges are based on offline access coupons, online student payments, and video uploads.
 
-Each plan includes:
+## 15.1 Platform Fee Settings
 
-- Name.
-- Price.
-- Duration.
-- Active status.
-- Maximum students.
-- Maximum videos.
-- Maximum storage in GB.
-- Maximum courses.
+PlatformAdmin can configure:
 
-## 15.2 Configurable Limits
+- The price of one offline access coupon.
+- The online student fee as either a fixed EGP amount or a percentage of the online course payment.
+- The EGP fee for one successfully uploaded video.
 
-The following limits must be configurable:
+Each setting change applies prospectively. Every charge stores a snapshot of its fee type, configured value, calculated amount, and effective event so historical totals do not change when settings are edited.
 
-| Limit | Meaning |
-|---|---|
-| MaxStudents | Maximum active student memberships |
-| MaxVideos | Maximum active videos |
-| MaxStorageGB | Maximum video storage |
-| MaxCourses | Maximum non-deleted courses |
+## 15.2 Prepaid Offline Coupon Batches
 
-A NULL limit means Unlimited.
+1. A teacher selects the number of offline coupons needed for their TeacherSpace.
+2. EduHub calculates the total from the configured per-coupon price and shows it before payment.
+3. The teacher pays for the batch through the selected payment gateway.
+4. After the gateway confirms payment, EduHub creates the paid quantity of unique, single-use coupon codes for that TeacherSpace.
+5. A student redeems one code to join that TeacherSpace as an Offline student for one month starting at redemption.
 
-Do not hardcode numerical quota values.
+Coupon batches are paid in advance. Their cost is not added again to a later teacher balance. The system retains the batch quantity, unit price and total snapshots, gateway payment status, issued codes, and redemption history.
 
-## 15.3 Individual Teacher Overrides
+The gateway/provider is not selected. Payment confirmation must be reliable and safe to retry so a confirmed batch cannot issue duplicate coupons.
 
-PlatformAdmin can override limits for one teacher without modifying the shared plan.
+## 15.3 Online Student Platform Fee
 
-Use explicit override modes:
+For each successful Online student course payment, PlatformAdmin's current setting determines the platform share: a fixed EGP amount or a percentage of the online course payment. The payment gateway allocates the platform share to EduHub and the remainder to the teacher as part of the same payment flow.
 
-- Inherit: use the plan limit.
-- Limit: use the specified numerical value.
-- Unlimited: no limit.
+The gateway must support this split-payment flow. Verify the chosen provider's capabilities before promising or implementing a specific settlement method. Save the provider transaction identifiers and immutable course payment and platform fee snapshots.
 
-Do not confuse Inherit with Unlimited.
+## 15.4 Video Upload Fee
 
-## 15.4 Usage Dashboard
+PlatformAdmin configures a fixed EGP fee per video. Charge the teacher once when a video upload is successfully completed and recorded by the application. Preserve the rate and amount used for each video charge. Failed upload attempts must not create a video fee.
 
-Teacher dashboard displays:
+## 15.5 Teacher Financial Statement and Payment
 
-- Current student usage versus limit.
-- Current video usage versus limit.
-- Current storage usage versus limit.
-- Current course usage versus limit.
+Teacher dashboards show separate records for:
 
-## 15.5 Quota Enforcement
+- Offline coupon batches already paid and the number of codes redeemed or still available.
+- Online course payments, platform shares, and teacher shares.
+- Video fees accrued and whether they have been paid.
+- The total outstanding balance due to EduHub.
 
-The backend must enforce limits.
+Video fees are grouped into the teacher's monthly platform statement. The teacher pays the outstanding video balance through the payment gateway. Coupon batch payments and online platform shares are shown for reconciliation and must not be charged a second time in the statement.
 
-The frontend must not be the only enforcement mechanism.
+Store every payment attempt and provider transaction reference, and make payment confirmation idempotent. Financial snapshots and payment history are retained.
 
-When a plan limit is reduced below current usage:
+## 15.6 Usage Limits After Plan Removal
 
-- Do not delete existing data.
-- Do not automatically deactivate existing courses or videos.
-- Prevent new additions that exceed the new limit.
-- Prevent new video uploads when the video/storage quota is exceeded.
-
-## 15.6 Usage Definitions
-
-- Students: active student memberships in the TeacherSpace.
-- Courses: non-deleted courses.
-- Videos: active videos.
-- Storage: provider-reported Bunny Stream storage.
-
-Before implementing storage calculations, verify what Bunny's reported storage metric includes.
-
-Do not double-count source and encoded renditions.
-
-## 15.7 Subscription Payments
-
-Teacher subscriptions are separate from:
-
-- Student course payments.
-- Monthly platform commissions.
-- Annual data preservation fees.
-
-Teacher subscription proof images:
-
-- Compressed before saving.
-- Stored in SQL Server VARBINARY(MAX).
-- Manually reviewed by PlatformAdmin.
-
-Preserve subscription payment history.
-
-The exact subscription payment provider and payment workflow details must not be assumed beyond the agreed manual review process and available payment options.
+The former teacher plans also supplied student, video, storage, and course quotas. Whether these limits should be removed or moved to plan-independent settings is unresolved. Do not infer a replacement quota policy or implement a quota change until the user decides.
 
 ---
 
-# 16. Platform Commission System
+# 16. Platform Financial Accounting
 
-This is a critical financial requirement.
+## 16.1 Online Course Payment Split
 
-## 16.1 Payment Flow
+The student pays the online course amount through EduHub's selected payment gateway. For a successful payment, the gateway allocates the configured fixed or percentage platform fee to EduHub and the remaining amount to the teacher. A successful student payment and its split are stored with immutable snapshots and gateway transaction identifiers.
 
-Students pay teachers directly.
+## 16.2 Offline Coupon Payment
 
-The platform calculates what each teacher owes EduHub.
+The teacher prepays for an exact quantity of offline coupons. The batch total is the quantity multiplied by the unit price snapshot. Codes are issued only after successful payment confirmation. The prepaid batch is recorded as paid and is not charged again in a monthly statement.
 
-Teachers transfer the commission amount to the platform at the end of each month.
+## 16.3 Video Fee Accrual and Settlement
 
-EduHub must track the amount due and its settlement.
+Each successful video upload adds one video fee using the configured rate snapshot. Video fees are grouped by TeacherSpace into a monthly statement. The teacher can pay the outstanding statement amount through the gateway. The statement must distinguish amounts already collected through coupon purchases or online payment splits from amounts still owed for video uploads.
 
-## 16.2 Commission Configuration
+## 16.4 Financial History and Reconciliation
 
-PlatformAdmin configures the commission for each course.
-
-Two calculation modes are supported.
-
-### Mode A: Percentage
-
-The commission is a percentage of the course's original price.
-
-Formula:
-
-`CommissionPerStudent = OriginalCoursePrice × CommissionPercentage / 100`
-
-Monthly amount:
-
-`MonthlyDue = StudentCount × CommissionPerStudent`
-
-### Mode B: Fixed Amount Per Student
-
-PlatformAdmin sets a fixed monetary amount for each student.
-
-Formula:
-
-`MonthlyDue = StudentCount × FixedAmountPerStudent`
-
-## 16.3 Commission Examples
-
-Example A:
-
-- Original course price: 200 EGP.
-- Commission: 10%.
-- Counted students: 100.
-- Commission per student: 20 EGP.
-- Monthly amount due: 2,000 EGP.
-
-Example B:
-
-- Fixed commission: 20 EGP per student.
-- Counted students: 100.
-- Monthly amount due: 2,000 EGP.
-
-These are examples only, not fixed system defaults.
-
-## 16.4 Commission Configuration Rules
-
-PlatformAdmin can select:
-
-- Percentage.
-- Fixed amount per student.
-
-PlatformAdmin can change the value whenever needed.
-
-Historical dues must never be recalculated using newly configured values.
-
-Each monthly calculation must preserve:
-
-- TeacherSpace.
-- Course.
-- Billing year and month.
-- Counted student count.
-- Commission type.
-- Commission value.
-- Original course price used.
-- Per-student calculation result where applicable.
-- Total amount due.
-- Calculation timestamp.
-
-## 16.5 Monthly Student Counting Rule
-
-This rule has been explicitly agreed.
-
-Count every student who enrolled in a course during the billing month.
-
-Examples:
-
-| Enrollment Date | Counted in That Month? |
-|---|---|
-| Day 1 | Yes |
-| Day 15 | Yes |
-| Day 28 | Yes |
-| Day 30 | Yes |
-| Joined in the previous month only | No |
-
-Rules:
-
-- Count each student once per course per billing month.
-- A student who joins near the end of the month is counted.
-- Do not require the student to remain enrolled until the final day.
-- Do not count the same student twice in the same course/month.
-- A student who joined in a previous month only is not counted again merely because the enrollment continues.
-
-The enrollment history must be sufficient to reconstruct the monthly calculation.
-
-## 16.6 Monthly Billing
-
-At the end of every month:
-
-1. Determine the relevant enrollments for each course.
-2. Calculate the unique counted students.
-3. Load the applicable commission setting.
-4. Calculate the amount owed.
-5. Save a permanent monthly snapshot.
-6. Display the amount in the teacher dashboard.
-7. Aggregate the teacher's course dues into a monthly statement.
-8. Allow the teacher to submit payment proof.
-9. PlatformAdmin reviews and confirms the transfer.
-10. Update the financial settlement status.
-
-The system must prevent duplicate generation of monthly dues for the same course and billing month.
-
-## 16.7 Monthly Statements
-
-Teacher dashboard should show:
-
-- Course name.
-- Billing month.
-- Counted students.
-- Commission type.
-- Commission value.
-- Amount due.
-- Payment status.
-- Total monthly amount.
-
-The administrator must be able to review monthly statements across teachers.
-
-## 16.8 Commission Settlement
-
-Teachers transfer the due amount to EduHub.
-
-The platform stores:
-
-- Payment amount.
-- Submission time.
-- Receipt image.
-- Review status.
-- Reviewer.
-- Confirmation time.
-- Review notes.
-
-The system must preserve payment and receipt history.
-
-Do not delete historical financial records.
+Store enough information to explain each platform fee after an administrator changes a rate or a course, teacher, or video is later deleted. Preserve provider references, fee type and value snapshots, calculated amounts, billing period, payment status, and settlement history. Retrying a gateway notification or settlement request must not duplicate coupon codes, fee entries, or payments.
 
 ---
+# 17. Overdue Platform Fees and Space Blocking
 
-# 17. Teacher Commission Late Payment and Suspension
+Video upload fees appear as outstanding platform balances until paid. The billing cycle and due date for these balances must be defined before implementation.
 
-## 17.1 Settlement Period
+The previous monthly commission late-payment timing and automatic suspension rules do not define the new usage-fee process. Whether an overdue video balance can block a TeacherSpace, and what warning, grace period, or exception workflow applies, remains unresolved. Do not automatically suspend a space for a new-model fee until that policy is approved.
 
-Monthly settlement is the agreed default.
-
-The monthly billing period ends at the end of each calendar month.
-
-The normal due date is:
-
-`PeriodEnd + 7 Calendar Days`
-
-The additional grace period is:
-
-`7 Calendar Days`
-
-## 17.2 Notifications
-
-The system must support reminders:
-
-- Before the due date.
-- On the due date.
-- After the due date.
-
-Exact notification timing and delivery channels are not yet specified.
-
-## 17.3 Admin Exceptions
-
-PlatformAdmin can:
-
-- Extend a due date.
-- Grant an exception.
-- Resolve or waive a specific blocking reason when appropriate.
-
-The system must preserve who made the change and when.
-
-## 17.4 Automatic Deactivation
-
-If the teacher does not settle the commission after the allowed grace period:
-
-- Automatically deactivate the TeacherSpace.
-- Block student access.
-- Block normal TeacherSpace operations.
-- Prevent publishing and new enrollments.
-- Preserve all existing data and financial history.
-
-Do not delete the TeacherSpace merely because commission is overdue.
-
-## 17.5 Multiple Blocking Reasons
-
-A TeacherSpace may have multiple blocking reasons.
-
-Examples:
-
-- Unpaid commission.
-- Expired subscription.
-- Unpaid preservation fee.
-- Administrative suspension.
-
-Resolving one reason must not reactivate the space if another blocking reason remains.
-
-Reactivate the space only after all active blocking reasons have been resolved.
-
-Keep activation/deactivation history, including:
-
-- Old status.
-- New status.
-- Reason.
-- Actor.
-- Timestamp.
+Existing blocking-reason history, including historic commission or subscription reasons, must remain understandable. Resolving one active blocking reason must not reactivate a space while another active reason remains.
 
 ---
 
@@ -1304,7 +1031,7 @@ Keep activation/deactivation history, including:
 
 At the end of each academic year, a teacher must pay to preserve the data belonging to their TeacherSpace.
 
-This payment is separate from teacher subscription payments and monthly commission settlements.
+This payment remains a separate financial obligation from offline coupon purchases, online payment splits, and video usage fees.
 
 ## 18.2 Preservation Rules
 
@@ -1441,7 +1168,7 @@ Important relationship rules:
 
 Financial snapshots must be immutable after generation except for legitimate administrative correction workflows.
 
-Do not rely on current course prices or current commission settings to reconstruct historical dues.
+Do not rely on current course prices or current platform fee settings to reconstruct historical charges or dues.
 
 Store the values used at the time of calculation.
 
@@ -1461,13 +1188,12 @@ Important examples:
 - Courses by target StudyYear.
 - Sections and lessons ordered by parent.
 - Enrollment lookup by Course and Student.
-- Enrollments by enrollment date for monthly commission calculation.
+- Online payment splits and fee statement period/status.
 - Payments by status and date.
 - Pending receipt reviews.
 - Assessment attempts by student and assessment.
 - Essay answers awaiting grading.
-- Monthly dues by billing period and teacher/course.
-- Subscription expiration.
+- Video fees by billing period and TeacherSpace.
 - Preservation status.
 - Unresolved blocking reasons.
 
@@ -1486,7 +1212,7 @@ Compress images before saving them to SQL Server.
 This applies to:
 
 - Student course-payment receipts.
-- Teacher subscription receipts.
+- Historical teacher subscription receipts.
 - Preservation receipts.
 - Assessment question images.
 
@@ -1499,10 +1225,9 @@ Do not trust the extension supplied by the browser.
 Implement reliable background processing for:
 
 - Course receipt image expiration.
-- Scheduled monthly commission generation.
-- Subscription expiration checks.
-- Overdue commission checks.
-- TeacherSpace suspension.
+- Idempotent payment-gateway confirmation and reconciliation.
+- Issuing offline coupon batches after confirmed payment.
+- Scheduled monthly video-fee statement generation.
 - Preservation grace-period checks.
 - Data cleanup.
 - Bunny video deletion retries.
@@ -1529,13 +1254,12 @@ Admin sections should cover:
 - Students.
 - TeacherSpaces.
 - Roles and permissions.
-- Teacher plans.
-- Subscriptions.
-- Subscription payments and receipts.
+- Platform fee settings.
+- Offline coupon batch purchases and redemption.
+- Gateway transactions and fee reconciliation.
 - Courses.
-- Commission configuration.
-- Monthly commission statements.
-- Teacher commission receipts.
+- Online platform fee configuration.
+- Monthly video-fee statements and settlements.
 - Annual preservation records.
 - Preservation receipts.
 - Academic years.
@@ -1567,10 +1291,9 @@ Teacher sections should cover:
 - Assessment attempts.
 - Essay grading.
 - Posts.
-- Subscription plan.
-- Usage and quotas.
-- Monthly commission dues.
-- Commission payment history.
+- Offline coupon purchase, inventory, and redemption.
+- Online payment split history.
+- Video fee balance and payment history.
 - Annual data preservation.
 
 ## 22.3 Student Dashboard
@@ -1611,8 +1334,7 @@ Examples:
 - A student cannot access unpaid course content.
 - A student cannot submit answers to an unpublished or unauthorized assessment.
 - An assistant cannot execute actions without explicit permission.
-- A teacher cannot modify platform-level commission settings.
-- A teacher cannot manage subscription plans.
+- A teacher cannot modify platform fee settings.
 - A teacher cannot override their own quotas.
 - A suspended space cannot perform normal operations.
 - A user cannot access resources merely by changing an ID in an API request.
@@ -1726,7 +1448,9 @@ Before backend coding:
 - Verify every foreign key.
 - Verify all relationships.
 - Verify financial history rules.
-- Verify monthly commission calculations.
+- Verify online payment split calculations.
+- Verify offline coupon batch payment and one-time redemption.
+- Verify video fee snapshots and statement totals.
 - Verify enrollment uniqueness.
 - Verify promotion history.
 - Verify receipt expiration.
@@ -1854,13 +1578,14 @@ Test:
 - TeacherSpace isolation.
 - Enrollment.
 - Payments.
-- Receipt verification.
+- Gateway payment confirmation and reconciliation.
 - Image compression.
 - Course access.
 - Bunny Stream integration.
 - Assessment grading.
-- Monthly commissions.
-- Subscription quotas.
+- Online payment splits.
+- Offline coupon purchase and redemption.
+- Video fee statements and settlement.
 - Academic promotion.
 - Annual preservation.
 - Suspension and reactivation.
@@ -1921,10 +1646,11 @@ These are not reasons to stop the entire project. Implement the agreed core requ
 | Assessments | Time limits and question randomization |
 | Assignments | Whether students can upload answer files/images |
 | Essay grading | Exact grading interface and feedback workflow |
-| Payments | Exact external gateway/provider integration |
-| Commission | Exact re-enrollment treatment if a student leaves and joins again in a later month |
-| Commission | Exact notification timing and delivery channels |
-| Subscriptions | Exact payment provider and workflow details |
+| Fees | Payment gateway/provider, split-settlement capabilities, and chargeback/refund handling |
+| Fees | Whether an overdue video balance can block a TeacherSpace and the due-date/grace-period policy |
+| Offline coupons | Whether unused coupon codes expire and whether unused paid codes can be refunded |
+| Offline coupons | Whether "one month" means 30 days or a calendar month |
+| Usage limits | Whether former plan-based student/video/storage/course limits are removed or moved to plan-independent settings |
 | Preservation | Whether multiple payment attempts are required |
 | Videos | Exact available Bunny encoding and quality settings |
 | Retention | General retention and personal-data anonymization policy |
@@ -1951,8 +1677,8 @@ EduHub V1 is considered functionally complete when:
 10. Teachers can publish incomplete courses and add content later.
 11. Videos are securely managed through Bunny Stream.
 12. Students can enroll Online or Offline.
-13. Student course payments go directly to teachers.
-14. Teachers can review payment receipts.
+13. Online student payments are split by the gateway into the platform fee and teacher share.
+14. Payment status and provider transaction references are recorded and reconciled.
 15. Confirmed payments unlock course access.
 16. Discounts work correctly.
 17. Exams and assignments can be created.
@@ -1961,12 +1687,12 @@ EduHub V1 is considered functionally complete when:
 20. Question images are compressed before storage.
 21. Students can submit assessment attempts and answers.
 22. Teachers can publish audience-targeted posts.
-23. Admin can manage teacher subscription plans.
-24. Teacher quotas are enforced by the backend.
-25. Platform commission can be percentage-based or fixed per student.
-26. Monthly commission is calculated according to the agreed enrollment counting rule.
-27. Teachers can submit commission payment proof.
-28. Unpaid commissions can trigger warnings and space suspension.
+23. Teacher plans and subscriptions are no longer sold for new activity; their historical records remain preserved.
+24. Teachers can prepay for offline coupon batches and students can redeem each coupon once for one month of TeacherSpace access.
+25. Online student payments allocate a configurable fixed or percentage platform fee and the remaining share to the teacher.
+26. Successful video uploads create a configurable per-video fee for the teacher.
+27. Teachers can view platform fee records and pay outstanding video-fee statements through the selected gateway.
+28. Gateway callbacks and payment retries do not duplicate payments, coupons, or fee records.
 29. Annual data preservation works independently for every TeacherSpace.
 30. Student promotion follows the global preservation rule.
 31. Space blocking reasons are tracked independently.
@@ -1975,6 +1701,6 @@ EduHub V1 is considered functionally complete when:
 
 ---
 
-**END OF EDUHUB BRD – VERSION 1.0**
+**END OF EDUHUB BRD – VERSION 1.0 WITH APPROVED FINANCIAL MODEL UPDATE (2026-12-30)**
 
 This document defines the approved V1 requirements. Any new feature or change to an approved rule must be discussed with the user before implementation.

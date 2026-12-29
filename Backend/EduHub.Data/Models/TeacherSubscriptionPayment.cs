@@ -26,6 +26,16 @@ public class TeacherSubscriptionPayment
 
     public decimal AmountSnapshot { get; set; }
 
+    public long? AppliedDiscountId { get; set; }
+
+    public decimal? OriginalAmountSnapshot { get; set; }
+
+    public string? DiscountTypeSnapshot { get; set; }
+
+    public decimal? DiscountValueSnapshot { get; set; }
+
+    public decimal DiscountAmountSnapshot { get; set; }
+
     public string Status { get; set; } = "Pending";
 
     public DateTime CreatedAt { get; set; }
@@ -63,7 +73,7 @@ public class TeacherSubscriptionPayment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             ORDER BY TeacherSubscriptionPaymentId;";
 
@@ -112,7 +122,7 @@ public class TeacherSubscriptionPayment
         long teacherSubscriptionPaymentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionPaymentId = @TeacherSubscriptionPaymentId;";
 
@@ -163,9 +173,9 @@ public class TeacherSubscriptionPayment
         ArgumentNullException.ThrowIfNull(entity);
 
         const string sql = @"
-            INSERT INTO dbo.TeacherSubscriptionPayments (TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, ConfirmedAt)
+            INSERT INTO dbo.TeacherSubscriptionPayments (TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, ConfirmedAt)
             OUTPUT INSERTED.TeacherSubscriptionPaymentId
-            VALUES (@TeacherSubscriptionId, @SubscriptionIdSnapshot, @TeacherSpaceIdSnapshot, @TeacherPersonIdSnapshot, @TeacherNameSnapshot, @TeacherPhoneSnapshot, @PlanNameSnapshot, @AmountSnapshot, @Status, @ConfirmedAt);";
+            VALUES (@TeacherSubscriptionId, @SubscriptionIdSnapshot, @TeacherSpaceIdSnapshot, @TeacherPersonIdSnapshot, @TeacherNameSnapshot, @TeacherPhoneSnapshot, @PlanNameSnapshot, @AmountSnapshot, @AppliedDiscountId, @OriginalAmountSnapshot, @DiscountTypeSnapshot, @DiscountValueSnapshot, @DiscountAmountSnapshot, @Status, @ConfirmedAt);";
 
 
         await using SqlCommand command = new SqlCommand(sql, connection, transaction);
@@ -177,6 +187,11 @@ public class TeacherSubscriptionPayment
         AddParameter(command, "@TeacherPhoneSnapshot", SqlDbType.NVarChar, entity.TeacherPhoneSnapshot, size: 32);
         AddParameter(command, "@PlanNameSnapshot", SqlDbType.NVarChar, entity.PlanNameSnapshot, size: 100);
         AddParameter(command, "@AmountSnapshot", SqlDbType.Decimal, entity.AmountSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@AppliedDiscountId", SqlDbType.BigInt, entity.AppliedDiscountId);
+        AddParameter(command, "@OriginalAmountSnapshot", SqlDbType.Decimal, entity.OriginalAmountSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@DiscountTypeSnapshot", SqlDbType.NVarChar, entity.DiscountTypeSnapshot, size: 20);
+        AddParameter(command, "@DiscountValueSnapshot", SqlDbType.Decimal, entity.DiscountValueSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@DiscountAmountSnapshot", SqlDbType.Decimal, entity.DiscountAmountSnapshot, precision: 12, scale: 2);
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@ConfirmedAt", SqlDbType.DateTime2, entity.ConfirmedAt);
 
@@ -232,6 +247,11 @@ public class TeacherSubscriptionPayment
             TeacherPhoneSnapshot = @TeacherPhoneSnapshot,
             PlanNameSnapshot = @PlanNameSnapshot,
             AmountSnapshot = @AmountSnapshot,
+            AppliedDiscountId = @AppliedDiscountId,
+            OriginalAmountSnapshot = @OriginalAmountSnapshot,
+            DiscountTypeSnapshot = @DiscountTypeSnapshot,
+            DiscountValueSnapshot = @DiscountValueSnapshot,
+            DiscountAmountSnapshot = @DiscountAmountSnapshot,
             Status = @Status,
             ConfirmedAt = @ConfirmedAt
             WHERE TeacherSubscriptionPaymentId = @TeacherSubscriptionPaymentId;";
@@ -246,6 +266,11 @@ public class TeacherSubscriptionPayment
         AddParameter(command, "@TeacherPhoneSnapshot", SqlDbType.NVarChar, entity.TeacherPhoneSnapshot, size: 32);
         AddParameter(command, "@PlanNameSnapshot", SqlDbType.NVarChar, entity.PlanNameSnapshot, size: 100);
         AddParameter(command, "@AmountSnapshot", SqlDbType.Decimal, entity.AmountSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@AppliedDiscountId", SqlDbType.BigInt, entity.AppliedDiscountId);
+        AddParameter(command, "@OriginalAmountSnapshot", SqlDbType.Decimal, entity.OriginalAmountSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@DiscountTypeSnapshot", SqlDbType.NVarChar, entity.DiscountTypeSnapshot, size: 20);
+        AddParameter(command, "@DiscountValueSnapshot", SqlDbType.Decimal, entity.DiscountValueSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@DiscountAmountSnapshot", SqlDbType.Decimal, entity.DiscountAmountSnapshot, precision: 12, scale: 2);
         AddParameter(command, "@Status", SqlDbType.NVarChar, entity.Status, size: 20);
         AddParameter(command, "@ConfirmedAt", SqlDbType.DateTime2, entity.ConfirmedAt);
         AddParameter(command, "@TeacherSubscriptionPaymentId", SqlDbType.BigInt, entity.TeacherSubscriptionPaymentId);
@@ -305,7 +330,7 @@ public class TeacherSubscriptionPayment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionId = @TeacherSubscriptionId
             ORDER BY TeacherSubscriptionPaymentId;";
@@ -336,7 +361,7 @@ public class TeacherSubscriptionPayment
         ArgumentNullException.ThrowIfNull(transaction);
 
         const string sql = @"
-            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionId = @TeacherSubscriptionId
             ORDER BY TeacherSubscriptionPaymentId;";
@@ -363,7 +388,7 @@ public class TeacherSubscriptionPayment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionId = @TeacherSubscriptionId AND Status <> N'Cancelled'
             ORDER BY TeacherSubscriptionPaymentId DESC;";
@@ -393,7 +418,7 @@ public class TeacherSubscriptionPayment
         ArgumentNullException.ThrowIfNull(transaction);
 
         const string sql = @"
-            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, Status, CreatedAt, ConfirmedAt
+            SELECT TeacherSubscriptionPaymentId, TeacherSubscriptionId, SubscriptionIdSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, PlanNameSnapshot, AmountSnapshot, AppliedDiscountId, OriginalAmountSnapshot, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, Status, CreatedAt, ConfirmedAt
             FROM dbo.TeacherSubscriptionPayments
             WHERE TeacherSubscriptionId = @TeacherSubscriptionId AND Status <> N'Cancelled'
             ORDER BY TeacherSubscriptionPaymentId DESC;";
@@ -423,9 +448,14 @@ public class TeacherSubscriptionPayment
             TeacherPhoneSnapshot = reader.GetString(6),
             PlanNameSnapshot = reader.GetString(7),
             AmountSnapshot = reader.GetDecimal(8),
-            Status = reader.GetString(9),
-            CreatedAt = reader.GetDateTime(10),
-            ConfirmedAt = reader.IsDBNull(11) ? null : reader.GetDateTime(11),
+            AppliedDiscountId = reader.IsDBNull(9) ? null : reader.GetInt64(9),
+            OriginalAmountSnapshot = reader.IsDBNull(10) ? null : reader.GetDecimal(10),
+            DiscountTypeSnapshot = reader.IsDBNull(11) ? null : reader.GetString(11),
+            DiscountValueSnapshot = reader.IsDBNull(12) ? null : reader.GetDecimal(12),
+            DiscountAmountSnapshot = reader.GetDecimal(13),
+            Status = reader.GetString(14),
+            CreatedAt = reader.GetDateTime(15),
+            ConfirmedAt = reader.IsDBNull(16) ? null : reader.GetDateTime(16),
         };
     }
 

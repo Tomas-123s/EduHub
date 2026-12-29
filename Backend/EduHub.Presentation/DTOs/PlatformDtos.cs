@@ -15,6 +15,18 @@ public record TeacherPlanRequest(
     decimal OnlineStudentFee = 0,
     string OnlineStudentFeeType = "Fixed");
 
+public record TeacherPlanDiscountRequest(
+    string Name,
+    string DiscountType,
+    decimal DiscountValue,
+    string UsageMode,
+    int? MaxUsesPerTeacher,
+    DateTime? StartsAt,
+    DateTime? ExpiresAt,
+    bool IsActive = true);
+
+public record CreateSubscriptionPaymentRequest(long? TeacherPlanDiscountId = null);
+
 public record CreateSubscriptionRequest(
     long TeacherSpaceId,
     long TeacherPlanId,
@@ -30,6 +42,14 @@ public record ConfigureCommissionRequest(
     string CommissionType,
     decimal CommissionValue,
     DateTime EffectiveFrom);
+
+public record ConfigurePlatformFeesRequest(
+    decimal OfflineCouponUnitPrice,
+    string OnlineFeeType,
+    decimal OnlineFeeValue,
+    decimal VideoUploadFee);
+
+public record GenerateUsageStatementRequest(short BillingYear, byte BillingMonth);
 
 public record GenerateMonthlyStatementRequest(
     long TeacherSpaceId,

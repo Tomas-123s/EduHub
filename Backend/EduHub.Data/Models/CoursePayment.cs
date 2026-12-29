@@ -60,6 +60,18 @@ public class CoursePayment
 
     public string? ReviewNotes { get; set; }
 
+    public string? PlatformFeeTypeSnapshot { get; set; }
+
+    public decimal? PlatformFeeValueSnapshot { get; set; }
+
+    public decimal? PlatformFeeAmountSnapshot { get; set; }
+
+    public decimal? TeacherAmountSnapshot { get; set; }
+
+    public string? PaymentProvider { get; set; }
+
+    public string? ProviderTransactionId { get; set; }
+
     /// <summary>
     /// Returns all rows from dbo.CoursePayments ordered by primary key.
     /// </summary>
@@ -91,7 +103,7 @@ public class CoursePayment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes
+            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes, PlatformFeeTypeSnapshot, PlatformFeeValueSnapshot, PlatformFeeAmountSnapshot, TeacherAmountSnapshot, PaymentProvider, ProviderTransactionId
             FROM dbo.CoursePayments
             ORDER BY CoursePaymentId;";
 
@@ -140,7 +152,7 @@ public class CoursePayment
         long coursePaymentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes
+            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes, PlatformFeeTypeSnapshot, PlatformFeeValueSnapshot, PlatformFeeAmountSnapshot, TeacherAmountSnapshot, PaymentProvider, ProviderTransactionId
             FROM dbo.CoursePayments
             WHERE CoursePaymentId = @CoursePaymentId;";
 
@@ -191,9 +203,9 @@ public class CoursePayment
         ArgumentNullException.ThrowIfNull(entity);
 
         const string sql = @"
-            INSERT INTO dbo.CoursePayments (CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes)
+            INSERT INTO dbo.CoursePayments (CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes, PlatformFeeTypeSnapshot, PlatformFeeValueSnapshot, PlatformFeeAmountSnapshot, TeacherAmountSnapshot, PaymentProvider, ProviderTransactionId)
             OUTPUT INSERTED.CoursePaymentId
-            VALUES (@CourseEnrollmentId, @CourseEnrollmentIdSnapshot, @CourseIdSnapshot, @CourseTitleSnapshot, @TeacherSpaceIdSnapshot, @TeacherPersonIdSnapshot, @TeacherNameSnapshot, @TeacherPhoneSnapshot, @StudentPersonId, @StudentPersonIdSnapshot, @StudentNameSnapshot, @StudentPhoneSnapshot, @OriginalPriceSnapshot, @AppliedDiscountId, @DiscountTypeSnapshot, @DiscountValueSnapshot, @DiscountAmountSnapshot, @FinalAmountSnapshot, @PaymentMethod, @Status, @ConfirmedAt, @ReviewedByPersonId, @ReviewerNameSnapshot, @ReviewNotes);";
+            VALUES (@CourseEnrollmentId, @CourseEnrollmentIdSnapshot, @CourseIdSnapshot, @CourseTitleSnapshot, @TeacherSpaceIdSnapshot, @TeacherPersonIdSnapshot, @TeacherPhoneSnapshot, @StudentPersonId, @StudentPersonIdSnapshot, @StudentNameSnapshot, @StudentPhoneSnapshot, @OriginalPriceSnapshot, @AppliedDiscountId, @DiscountTypeSnapshot, @DiscountValueSnapshot, @DiscountAmountSnapshot, @FinalAmountSnapshot, @PaymentMethod, @Status, @ConfirmedAt, @ReviewedByPersonId, @ReviewerNameSnapshot, @ReviewNotes, @PlatformFeeTypeSnapshot, @PlatformFeeValueSnapshot, @PlatformFeeAmountSnapshot, @TeacherAmountSnapshot, @PaymentProvider, @ProviderTransactionId);";
 
 
         await using SqlCommand command = new SqlCommand(sql, connection, transaction);
@@ -221,6 +233,7 @@ public class CoursePayment
         AddParameter(command, "@ReviewedByPersonId", SqlDbType.BigInt, entity.ReviewedByPersonId);
         AddParameter(command, "@ReviewerNameSnapshot", SqlDbType.NVarChar, entity.ReviewerNameSnapshot, size: 200);
         AddParameter(command, "@ReviewNotes", SqlDbType.NVarChar, entity.ReviewNotes, size: 1000);
+        AddPaymentFeeParameters(command, entity);
 
         object? result = await command.ExecuteScalarAsync(cancellationToken);
         if (result is null || result == DBNull.Value)
@@ -289,7 +302,13 @@ public class CoursePayment
             ConfirmedAt = @ConfirmedAt,
             ReviewedByPersonId = @ReviewedByPersonId,
             ReviewerNameSnapshot = @ReviewerNameSnapshot,
-            ReviewNotes = @ReviewNotes
+            ReviewNotes = @ReviewNotes,
+            PlatformFeeTypeSnapshot = @PlatformFeeTypeSnapshot,
+            PlatformFeeValueSnapshot = @PlatformFeeValueSnapshot,
+            PlatformFeeAmountSnapshot = @PlatformFeeAmountSnapshot,
+            TeacherAmountSnapshot = @TeacherAmountSnapshot,
+            PaymentProvider = @PaymentProvider,
+            ProviderTransactionId = @ProviderTransactionId
             WHERE CoursePaymentId = @CoursePaymentId;";
 
 
@@ -318,6 +337,7 @@ public class CoursePayment
         AddParameter(command, "@ReviewedByPersonId", SqlDbType.BigInt, entity.ReviewedByPersonId);
         AddParameter(command, "@ReviewerNameSnapshot", SqlDbType.NVarChar, entity.ReviewerNameSnapshot, size: 200);
         AddParameter(command, "@ReviewNotes", SqlDbType.NVarChar, entity.ReviewNotes, size: 1000);
+        AddPaymentFeeParameters(command, entity);
         AddParameter(command, "@CoursePaymentId", SqlDbType.BigInt, entity.CoursePaymentId);
 
         return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
@@ -375,7 +395,7 @@ public class CoursePayment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes
+            SELECT CoursePaymentId, CourseEnrollmentId, CourseEnrollmentIdSnapshot, CourseIdSnapshot, CourseTitleSnapshot, TeacherSpaceIdSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot, TeacherPhoneSnapshot, StudentPersonId, StudentPersonIdSnapshot, StudentNameSnapshot, StudentPhoneSnapshot, OriginalPriceSnapshot, AppliedDiscountId, DiscountTypeSnapshot, DiscountValueSnapshot, DiscountAmountSnapshot, FinalAmountSnapshot, PaymentMethod, Status, CreatedAt, ConfirmedAt, ReviewedByPersonId, ReviewerNameSnapshot, ReviewNotes, PlatformFeeTypeSnapshot, PlatformFeeValueSnapshot, PlatformFeeAmountSnapshot, TeacherAmountSnapshot, PaymentProvider, ProviderTransactionId
             FROM dbo.CoursePayments
             WHERE CourseEnrollmentId = @CourseEnrollmentId
             ORDER BY CoursePaymentId;";
@@ -425,7 +445,23 @@ public class CoursePayment
             ReviewedByPersonId = reader.IsDBNull(23) ? null : reader.GetInt64(23),
             ReviewerNameSnapshot = reader.IsDBNull(24) ? null : reader.GetString(24),
             ReviewNotes = reader.IsDBNull(25) ? null : reader.GetString(25),
+            PlatformFeeTypeSnapshot = reader.IsDBNull(26) ? null : reader.GetString(26),
+            PlatformFeeValueSnapshot = reader.IsDBNull(27) ? null : reader.GetDecimal(27),
+            PlatformFeeAmountSnapshot = reader.IsDBNull(28) ? null : reader.GetDecimal(28),
+            TeacherAmountSnapshot = reader.IsDBNull(29) ? null : reader.GetDecimal(29),
+            PaymentProvider = reader.IsDBNull(30) ? null : reader.GetString(30),
+            ProviderTransactionId = reader.IsDBNull(31) ? null : reader.GetString(31),
         };
+    }
+
+    private static void AddPaymentFeeParameters(SqlCommand command, CoursePayment entity)
+    {
+        AddParameter(command, "@PlatformFeeTypeSnapshot", SqlDbType.NVarChar, entity.PlatformFeeTypeSnapshot, size: 20);
+        AddParameter(command, "@PlatformFeeValueSnapshot", SqlDbType.Decimal, entity.PlatformFeeValueSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@PlatformFeeAmountSnapshot", SqlDbType.Decimal, entity.PlatformFeeAmountSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@TeacherAmountSnapshot", SqlDbType.Decimal, entity.TeacherAmountSnapshot, precision: 12, scale: 2);
+        AddParameter(command, "@PaymentProvider", SqlDbType.NVarChar, entity.PaymentProvider, size: 40);
+        AddParameter(command, "@ProviderTransactionId", SqlDbType.NVarChar, entity.ProviderTransactionId, size: 150);
     }
 
     private static void AddParameter(

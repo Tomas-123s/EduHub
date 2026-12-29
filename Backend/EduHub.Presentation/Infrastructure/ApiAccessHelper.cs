@@ -175,7 +175,9 @@ public class ApiAccessHelper
         SpaceMember member = await SpaceMember.GetByIdAsync(connectionFactory, spaceMemberId, cancellationToken)
             ?? throw new KeyNotFoundException("Space member not found.");
 
-        if (member.PersonId == personId && member.Status == "Active")
+        if (member.PersonId == personId &&
+            member.Status == "Active" &&
+            (member.AccessExpiresAt is null || member.AccessExpiresAt > DateTime.UtcNow))
         {
             return;
         }
@@ -213,9 +215,10 @@ public class ApiAccessHelper
         SpaceMember member = await SpaceMember.GetByIdAsync(connectionFactory, enrollment.SpaceMemberId, cancellationToken)
             ?? throw new KeyNotFoundException("Space member not found.");
 
-        if (member.PersonId != personId)
+        if (member.PersonId != personId || member.Status != "Active" ||
+            (member.AccessExpiresAt is not null && member.AccessExpiresAt <= DateTime.UtcNow))
         {
-            throw new UnauthorizedAccessException("You can only access your own assessment attempts.");
+            throw new UnauthorizedAccessException("An active TeacherSpace membership is required to access these assessment attempts.");
         }
     }
 

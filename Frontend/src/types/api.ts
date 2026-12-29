@@ -285,6 +285,30 @@ export interface TeacherPlan {
   isActive: boolean;
 }
 
+export interface TeacherPlanDiscount {
+  teacherPlanDiscountId: number;
+  teacherPlanId: number;
+  name: string;
+  discountType: 'Fixed' | 'Percentage';
+  discountValue: number;
+  usageMode: 'PerTeacherUses' | 'DateRange';
+  maxUsesPerTeacher: number | null;
+  startsAt: string | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface PlatformFeeSettings {
+  platformFeeSettingsId: number;
+  offlineCouponUnitPrice: number | null;
+  onlineFeeType: 'Fixed' | 'Percentage' | null;
+  onlineFeeValue: number | null;
+  videoUploadFee: number | null;
+  updatedByPersonId: number | null;
+  updatedAt: string;
+}
+
 export interface TeacherSubscription {
   teacherSubscriptionId: number;
   teacherSpaceId: number;

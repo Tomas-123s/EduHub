@@ -24,21 +24,21 @@ This file records user-approved clarifications to `BRD.md`. If the original BRD 
 - A person may have only one active membership in a TeacherSpace at a time.
 - Re-enrolling in a course creates a new `CourseEnrollments` record. Retain previous enrollment records and allow only one active enrollment for the same student/course at a time.
 
-## Course commission
+## Course commission (superseded by the 2026-12-30 usage-fee update below)
 
 - PlatformAdmin configures commission per course: a percentage of original course price or a fixed amount per student.
 - A student is commission-counted only once per course over the lifetime of that course, on the student's first enrollment.
 - The first enrollment counts in that calendar month, including enrollment late in the month. Continuing enrollment and later re-enrollment do not create another commission.
 - A commission-setting change applies only to students counted for the first time after the change. Preserve the course price and commission setting used for each student's calculation.
 
-## Payment proofs and images
+## Payment proofs and images (new gateway-based flows supersede the applicable older bullets below)
 
 - Every proof submission is a separate record. Never replace an older attempt.
 - Allow at most one proof pending review for a financial obligation at a time. After rejection, another proof may be submitted; preserve all attempts and review outcomes.
 - Compress images before storage and save them in SQL Server as `VARBINARY(MAX)`.
 - Delete an image seven days after acceptance or rejection, retaining payment and review metadata.
-- Apply these rules to student course payments, teacher subscription payments, annual preservation payments, and platform commission settlements.
-- V1 does not directly integrate external payment gateways. Student Online payments use Fawry or Vodafone Cash and require proof review. Offline cash is recorded by the teacher. Subscription, preservation, and commission proofs are reviewed by PlatformAdmin.
+- These proof/image rules continue to apply only to workflows that still use manual proofs, including annual preservation and retained historical records.
+- The earlier Fawry/Vodafone Cash proof review for new student Online course payments and teacher-recorded offline cash are superseded by the approved gateway, coupon, and usage-fee rules below.
 
 ## Assessments
 
@@ -90,9 +90,34 @@ This file records user-approved clarifications to `BRD.md`. If the original BRD 
 - A 6-digit OTP code (SHA-256 hashed in `dbo.EmailVerificationCodes`, 10-minute expiry, max 5 attempts) is sent for both **Email Verification** (`POST /api/auth/verify-email`, `POST /api/auth/resend-verification`) and **Password Reset** (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`).
 - SMTP credentials are stored in User Secrets / environment variables (`Email:*`), never in source control. In `Development`, when SMTP is not configured, the email content is logged to the backend console.
 
-## Teacher subscription plans (approved update)
+## Teacher subscription plans (superseded by the 2026-12-30 usage-fee update below)
 
 - Plans define duration in **months** (`DurationMonths`, synced to `DurationDays = DurationMonths * 30` for compatibility).
 - Plans separate **offline student limit** (`MaxOfflineStudents`, **no fee**) and **online student limit** (`MaxOnlineStudents`) with an explicit **per-online-student fee** (`OnlineStudentFee`) and fee type (`OnlineStudentFeeType`: `Fixed` or `Percentage`, max 100%).
 - Plans define allowed video storage in GB (`MaxStorageGB`). Every uploaded video records `ProviderStorageGB`, and `CoursesController.CreateVideo` enforces the active subscription's storage quota via `QuotaService.CanAddAsync`.
 - **Automatic commission calculation:** Offline enrollments incur **no platform fee**. Online enrollments automatically calculate the fee from the teacher's active `TeacherPlan` (`OnlineStudentFeeType` + `OnlineStudentFee`) as a lifetime snapshot on first enrollment. Per-course `CourseCommissionSettings` remains available only as an optional manual override.
+
+## Teacher plan discounts (historical only; superseded for new activity by the 2026-12-30 usage-fee update below)
+
+- PlatformAdmin can create and deactivate discount offers for a specific `TeacherPlan`.
+- Offers support `Fixed` and `Percentage` discount values. A subscription payment uses at most one offer, and its final amount cannot be negative.
+- Each offer uses exactly one availability mode: a maximum number of uses per teacher, or a date range. The two modes cannot be combined on one offer.
+- For the per-teacher mode, one pending or confirmed `TeacherSubscriptionPayment` using the offer counts as one use for that TeacherSpace; a cancelled payment does not count. Multiple receipt attempts for the same payment do not add uses.
+- Subscription payment history snapshots the original plan price, offer identifier, discount type and value, discount amount, and final amount. Changing or deactivating an offer does not change existing payment records.
+- Discounts apply only to teacher plan subscription payments. This does not add automatic recurring charges.
+
+## Teacher platform usage fees and offline coupons (approved update, 2026-12-30)
+
+This update supersedes the prior course-commission and teacher-plan fee rules for new activity. Preserve all historical plan, subscription, discount, commission, payment, and settlement records; do not delete or rewrite financial history.
+
+- Teacher plans and teacher subscription purchases are discontinued for new activity. PlatformAdmin no longer creates, sells, renews, or discounts teacher plans.
+- Online course payments, offline coupon-batch purchases, and outstanding video-fee settlements use EduHub's selected payment gateway. The previous student Online Fawry/Vodafone Cash proof-review workflow and offline cash recording workflow are superseded for new course-payment activity. The gateway/provider remains unselected.
+- PlatformAdmin controls three usage-fee settings from the admin dashboard: the unit price of an offline access coupon, the online course payment fee (fixed EGP amount or percentage), and the fixed EGP fee per successfully uploaded video. A setting change applies to future charge events only; each event stores an immutable setting and amount snapshot.
+- A teacher prepays for an exact quantity of offline coupons through the selected payment gateway. Only after payment is confirmed does the system issue that quantity of unique, single-use codes tied to the teacher's TeacherSpace. Redeeming one code grants the student Offline access to that TeacherSpace for one month starting at redemption. Batch payment is not charged again later.
+- Each successful Online student course payment is split by the payment gateway: EduHub receives the configured platform fee and the teacher receives the remainder. The percentage is calculated against the amount charged for that online course payment. Provider-specific support must be verified before implementation; no provider is selected yet.
+- Each successfully completed video upload creates one fixed video fee for the teacher using the current fee snapshot. Failed upload attempts create no fee.
+- Video fees are grouped into monthly TeacherSpace statements. Teachers pay outstanding video-fee balances through the gateway. Offline coupon batch payments and online platform shares are recorded for reconciliation and are not charged again as statement balances.
+- Payment confirmations and retries must be idempotent. Preserve gateway transaction references and historical fee, payment, redemption, and settlement snapshots.
+- The fate of former plan-based student/video/storage/course quotas is unresolved: do not remove them or create replacement global quotas until the user decides. The policy for overdue video balances (due date, warnings, grace period, and whether they can block a TeacherSpace) is also unresolved.
+- Annual data-preservation fees remain a separate financial obligation under their existing rules.
+- Existing manual proof, review, and receipt-retention decisions continue to apply only to financial workflows that still use payment proofs, including annual preservation and retained historical records.

@@ -12,17 +12,9 @@ public class EnrollmentService
     private static readonly string[] EnrollmentModes = { "Online", "Offline" };
     private static readonly string[] OpenStatuses = { "Pending", "Active" };
 
-    private readonly CommissionSettingService _commissionSettingService;
-
-    public EnrollmentService(CommissionSettingService commissionSettingService)
-    {
-        ArgumentNullException.ThrowIfNull(commissionSettingService);
-        _commissionSettingService = commissionSettingService;
-    }
-
     /// <summary>
-    /// Creates a Pending enrollment. Only a confirmed course payment later activates access.
-    /// The lifetime commission snapshot is created on the student's first enrollment.
+    /// Creates an Online enrollment pending gateway confirmation, or an active Offline
+    /// enrollment covered by a valid offline coupon membership.
     /// </summary>
     public async Task<long> EnrollAsync(
         DatabaseConnectionFactory connectionFactory,
@@ -47,10 +39,17 @@ public class EnrollmentService
         }
 
         SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, spaceMemberId, cancellationToken: cancellationToken);
-        if (member is null || member.Status != "Active" || member.TeacherSpaceId != course.TeacherSpaceId)
+        DateTime nowUtc = DateTime.UtcNow;
+        if (member is null || member.Status != "Active" || member.TeacherSpaceId != course.TeacherSpaceId ||
+            (member.AccessExpiresAt is not null && member.AccessExpiresAt <= nowUtc))
         {
             throw new InvalidOperationException(
                 "Enrollment requires an Active membership in the course's TeacherSpace.");
+        }
+
+        if (cleanMode == "Offline" && member.AccessExpiresAt is null)
+        {
+            throw new InvalidOperationException("Offline course access requires a valid offline access coupon.");
         }
 
         if (await StudentProfile.GetByIdAsync(connectionFactory, member.PersonId, cancellationToken: cancellationToken) is null)
@@ -79,13 +78,8 @@ public class EnrollmentService
                 CourseId = courseId,
                 SpaceMemberId = spaceMemberId,
                 Mode = cleanMode,
-                Status = "Pending"
+                Status = cleanMode == "Offline" ? "Active" : "Pending"
             }, cancellationToken: cancellationToken);
-
-        if (cleanMode == "Online")
-        {
-            await _commissionSettingService.RecordFirstEnrollmentAsync(transaction, enrollmentId, cancellationToken);
-        }
 
         await transaction.CommitAsync(cancellationToken);
         return enrollmentId;

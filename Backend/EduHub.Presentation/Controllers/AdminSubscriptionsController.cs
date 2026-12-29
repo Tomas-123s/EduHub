@@ -11,10 +11,12 @@ namespace EduHub.Presentation.Controllers;
 [ApiController]
 [Route("api/admin/subscriptions")]
 [Authorize]
+[NonController]
 public class AdminSubscriptionsController : ControllerBase
 {
     private readonly DatabaseConnectionFactory _connectionFactory;
     private readonly TeacherPlanService _planService;
+    private readonly TeacherPlanDiscountService _planDiscountService;
     private readonly TeacherSubscriptionService _subscriptionService;
     private readonly TeacherSubscriptionPaymentService _paymentService;
     private readonly QuotaService _quotaService;
@@ -24,6 +26,7 @@ public class AdminSubscriptionsController : ControllerBase
     public AdminSubscriptionsController(
         DatabaseConnectionFactory connectionFactory,
         TeacherPlanService planService,
+        TeacherPlanDiscountService planDiscountService,
         TeacherSubscriptionService subscriptionService,
         TeacherSubscriptionPaymentService paymentService,
         QuotaService quotaService,
@@ -32,6 +35,7 @@ public class AdminSubscriptionsController : ControllerBase
     {
         _connectionFactory = connectionFactory;
         _planService = planService;
+        _planDiscountService = planDiscountService;
         _subscriptionService = subscriptionService;
         _paymentService = paymentService;
         _quotaService = quotaService;
@@ -126,6 +130,65 @@ public class AdminSubscriptionsController : ControllerBase
         return updated ? NoContent() : NotFound(new { error = "Plan not found." });
     }
 
+    [HttpGet("/api/admin/plans/{teacherPlanId:long}/discounts")]
+    public async Task<ActionResult<List<TeacherPlanDiscount>>> GetPlanDiscounts(
+        long teacherPlanId,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+        return Ok(await _planDiscountService.GetByPlanAsync(_connectionFactory, teacherPlanId, cancellationToken));
+    }
+
+    [HttpPost("/api/admin/plans/{teacherPlanId:long}/discounts")]
+    public async Task<IActionResult> CreatePlanDiscount(
+        long teacherPlanId,
+        [FromBody] TeacherPlanDiscountRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+
+        long id = await _planDiscountService.CreateAsync(
+            _connectionFactory,
+            teacherPlanId,
+            request.Name,
+            request.DiscountType,
+            request.DiscountValue,
+            request.UsageMode,
+            request.MaxUsesPerTeacher,
+            request.StartsAt,
+            request.ExpiresAt,
+            request.IsActive,
+            cancellationToken);
+
+        _cache.InvalidatePlans();
+        return StatusCode(StatusCodes.Status201Created, new { teacherPlanDiscountId = id });
+    }
+
+    [HttpPut("/api/admin/plan-discounts/{teacherPlanDiscountId:long}")]
+    public async Task<IActionResult> UpdatePlanDiscount(
+        long teacherPlanDiscountId,
+        [FromBody] TeacherPlanDiscountRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+
+        bool updated = await _planDiscountService.UpdateAsync(
+            _connectionFactory,
+            teacherPlanDiscountId,
+            request.Name,
+            request.DiscountType,
+            request.DiscountValue,
+            request.UsageMode,
+            request.MaxUsesPerTeacher,
+            request.StartsAt,
+            request.ExpiresAt,
+            request.IsActive,
+            cancellationToken);
+
+        _cache.InvalidatePlans();
+        return updated ? NoContent() : NotFound(new { error = "Discount not found." });
+    }
+
     [HttpPost]
     public async Task<IActionResult> CreateSubscription(
         [FromBody] CreateSubscriptionRequest request,
@@ -178,9 +241,18 @@ public class AdminSubscriptionsController : ControllerBase
     }
 
     [HttpPost("{teacherSubscriptionId:long}/payments")]
-    public async Task<IActionResult> CreatePayment(long teacherSubscriptionId, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreatePayment(
+        long teacherSubscriptionId,
+        [FromBody] CreateSubscriptionPaymentRequest? request,
+        CancellationToken cancellationToken)
     {
-        long paymentId = await _paymentService.CreatePaymentAsync(_connectionFactory, teacherSubscriptionId, cancellationToken);
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+
+        long paymentId = await _paymentService.CreatePaymentAsync(
+            _connectionFactory,
+            teacherSubscriptionId,
+            cancellationToken,
+            request?.TeacherPlanDiscountId);
         return StatusCode(StatusCodes.Status201Created, new { teacherSubscriptionPaymentId = paymentId });
     }
 

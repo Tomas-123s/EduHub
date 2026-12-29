@@ -9,20 +9,22 @@ namespace EduHub.Business;
 /// </summary>
 public class CoursePaymentService
 {
-    private static readonly string[] OnlinePaymentMethods = { "Fawry", "VodafoneCash" };
-    private static readonly string[] OfflinePaymentMethods = { "Cash" };
-
+    private static readonly string[] GatewayPaymentMethods = { "Gateway" };
     private readonly DiscountService _discountService;
     private readonly AuthorizationService _authorizationService;
+    private readonly PlatformFeeService _platformFeeService;
 
     public CoursePaymentService(
         DiscountService discountService,
-        AuthorizationService authorizationService)
+        AuthorizationService authorizationService,
+        PlatformFeeService platformFeeService)
     {
         ArgumentNullException.ThrowIfNull(discountService);
         ArgumentNullException.ThrowIfNull(authorizationService);
+        ArgumentNullException.ThrowIfNull(platformFeeService);
         _discountService = discountService;
         _authorizationService = authorizationService;
+        _platformFeeService = platformFeeService;
     }
 
     /// <summary>
@@ -53,10 +55,12 @@ public class CoursePaymentService
             throw new InvalidOperationException("This enrollment already has a payment record.");
         }
 
-        string cleanPaymentMethod = InputValidator.RequireChoice(
-            paymentMethod,
-            enrollment.Mode == "Online" ? OnlinePaymentMethods : OfflinePaymentMethods,
-            nameof(paymentMethod));
+        if (enrollment.Mode != "Online")
+        {
+            throw new InvalidOperationException("Offline course access is granted through an offline access coupon.");
+        }
+
+        string cleanPaymentMethod = InputValidator.RequireChoice(paymentMethod, GatewayPaymentMethods, nameof(paymentMethod));
 
         Course? course = await Course.GetByIdAsync(connectionFactory, enrollment.CourseId, cancellationToken: cancellationToken);
         SpaceMember? member = await SpaceMember.GetByIdAsync(connectionFactory, enrollment.SpaceMemberId, cancellationToken: cancellationToken);
@@ -93,6 +97,20 @@ public class CoursePaymentService
                 atUtc, cancellationToken: cancellationToken);
         }
 
+        PlatformFeeSettings feeSettings = await _platformFeeService.GetSettingsAsync(
+            connectionFactory,
+            cancellationToken) ?? throw new InvalidOperationException("Platform fee settings are not initialized.");
+        if (feeSettings.OnlineFeeType is null || feeSettings.OnlineFeeValue is null)
+        {
+            throw new InvalidOperationException("The online platform fee has not been configured.");
+        }
+
+        decimal finalAmount = originalPrice - discountAmount;
+        decimal platformFee = PlatformFeeService.CalculateOnlinePlatformFee(
+            finalAmount,
+            feeSettings.OnlineFeeType,
+            feeSettings.OnlineFeeValue.Value);
+
         CoursePayment payment = new CoursePayment
         {
             CourseEnrollmentId = enrollment.CourseEnrollmentId,
@@ -112,9 +130,13 @@ public class CoursePaymentService
             DiscountTypeSnapshot = appliedDiscount?.DiscountType,
             DiscountValueSnapshot = appliedDiscount?.DiscountValue,
             DiscountAmountSnapshot = discountAmount,
-            FinalAmountSnapshot = originalPrice - discountAmount,
+            FinalAmountSnapshot = finalAmount,
             PaymentMethod = cleanPaymentMethod,
-            Status = "Pending"
+            Status = "Pending",
+            PlatformFeeTypeSnapshot = feeSettings.OnlineFeeType,
+            PlatformFeeValueSnapshot = feeSettings.OnlineFeeValue,
+            PlatformFeeAmountSnapshot = platformFee,
+            TeacherAmountSnapshot = finalAmount - platformFee
         };
 
         try
@@ -125,6 +147,78 @@ public class CoursePaymentService
         {
             throw new InvalidOperationException("This enrollment already has a payment record.", exception);
         }
+    }
+
+    /// <summary>
+    /// Confirms a trusted gateway callback and activates the Online enrollment once.
+    /// The provider-specific webhook must validate its signature before calling this method.
+    /// </summary>
+    public async Task<bool> ConfirmGatewayPaymentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long coursePaymentId,
+        string paymentProvider,
+        string providerTransactionId,
+        decimal amountPaid,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+
+        string cleanProvider = InputValidator.RequireText(paymentProvider, nameof(paymentProvider), 40);
+        string cleanTransactionId = InputValidator.RequireText(providerTransactionId, nameof(providerTransactionId), 150);
+        if (amountPaid < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amountPaid));
+        }
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        CoursePayment? payment = await CoursePayment.GetByIdAsync(transaction, coursePaymentId, cancellationToken: cancellationToken);
+        if (payment is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        if (payment.PaymentMethod != "Gateway" || payment.PlatformFeeAmountSnapshot is null)
+        {
+            throw new InvalidOperationException("Only a prepared Online gateway payment can be confirmed.");
+        }
+
+        if (payment.FinalAmountSnapshot != amountPaid)
+        {
+            throw new InvalidOperationException("The gateway payment amount does not match the saved course payment.");
+        }
+
+        if (payment.Status == "Confirmed")
+        {
+            bool sameTransaction = payment.PaymentProvider == cleanProvider &&
+                payment.ProviderTransactionId == cleanTransactionId;
+            if (!sameTransaction)
+            {
+                throw new InvalidOperationException("This course payment was already confirmed by another transaction.");
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        }
+
+        if (payment.Status != "Pending")
+        {
+            throw new InvalidOperationException("Only a Pending gateway payment can be confirmed.");
+        }
+
+        payment.Status = "Confirmed";
+        payment.ConfirmedAt = DateTime.UtcNow;
+        payment.PaymentProvider = cleanProvider;
+        payment.ProviderTransactionId = cleanTransactionId;
+        await CoursePayment.UpdateAsync(transaction, payment, cancellationToken: cancellationToken);
+
+        if (payment.CourseEnrollmentId is not null)
+        {
+            await ActivateEnrollmentAsync(transaction, payment.CourseEnrollmentId.Value, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     /// <summary>

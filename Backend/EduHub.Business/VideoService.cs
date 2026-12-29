@@ -11,6 +11,14 @@ public class VideoService
 {
     private static readonly string[] ProcessingStatuses = { "Pending", "Processing", "Ready", "Failed" };
 
+    private readonly PlatformFeeService _platformFeeService;
+
+    public VideoService(PlatformFeeService platformFeeService)
+    {
+        ArgumentNullException.ThrowIfNull(platformFeeService);
+        _platformFeeService = platformFeeService;
+    }
+
     public async Task<long> CreateAsync(
         DatabaseConnectionFactory connectionFactory,
         long lessonId,
@@ -121,7 +129,35 @@ public class VideoService
             video.ProviderStorageGB = providerStorageGB;
         }
 
-        return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
+        if (processingStatus != "Ready")
+        {
+            return await Video.UpdateAsync(connectionFactory, video, cancellationToken: cancellationToken);
+        }
+
+        PlatformFeeSettings settings = await _platformFeeService.GetSettingsAsync(
+            connectionFactory,
+            cancellationToken) ?? throw new InvalidOperationException("Platform fee settings are not initialized.");
+        decimal videoFee = settings.VideoUploadFee
+            ?? throw new InvalidOperationException("The video upload fee has not been configured.");
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        Video? currentVideo = await Video.GetByIdAsync(transaction, videoId, cancellationToken: cancellationToken);
+        if (currentVideo is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        currentVideo.ProcessingStatus = processingStatus;
+        if (providerStorageGB is not null)
+        {
+            currentVideo.ProviderStorageGB = providerStorageGB;
+        }
+
+        await Video.UpdateAsync(transaction, currentVideo, cancellationToken: cancellationToken);
+        await VideoUsageFee.CreateForVideoAsync(transaction, videoId, videoFee, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     public async Task<bool> RequestDeletionAsync(DatabaseConnectionFactory connectionFactory, long videoId, CancellationToken cancellationToken = default)

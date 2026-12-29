@@ -22,6 +22,26 @@ public class SpaceMembershipService
         long roleId,
         CancellationToken cancellationToken = default)
     {
+        return await AddMemberAsync(
+            connectionFactory,
+            teacherSpaceId,
+            personId,
+            roleId,
+            accessExpiresAt: null,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Adds a membership with an optional access expiry, used by prepaid Offline coupons.
+    /// </summary>
+    public async Task<long> AddMemberAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        long personId,
+        long roleId,
+        DateTime? accessExpiresAt,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
         TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
@@ -61,27 +81,40 @@ public class SpaceMembershipService
             throw new InvalidOperationException("Only Student and Assistant accounts can be space members.");
         }
 
+        if (accessExpiresAt is not null && accessExpiresAt <= DateTime.UtcNow)
+        {
+            throw new ArgumentOutOfRangeException(nameof(accessExpiresAt), "Membership expiry must be in the future.");
+        }
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        DateTime nowUtc = DateTime.UtcNow;
+        await SpaceMember.EndExpiredMembershipAsync(transaction, teacherSpaceId, personId, nowUtc, cancellationToken);
+
         SpaceMember? activeMembership = await SpaceMember.GetActiveByTeacherSpaceAndPersonIdAsync(
-            connectionFactory,
+            transaction,
             teacherSpaceId,
             personId,
-            cancellationToken: cancellationToken);
+            cancellationToken);
         if (activeMembership is not null)
         {
             throw new InvalidOperationException("This person already has an Active membership in the TeacherSpace.");
         }
 
-        SpaceMember newMember = new SpaceMember
-        {
-            TeacherSpaceId = teacherSpaceId,
-            PersonId = personId,
-            RoleId = roleId,
-            Status = "Active"
-        };
-
         try
         {
-            return await SpaceMember.InsertAsync(connectionFactory, newMember, cancellationToken: cancellationToken);
+            long memberId = await SpaceMember.InsertAsync(
+                transaction,
+                new SpaceMember
+                {
+                    TeacherSpaceId = teacherSpaceId,
+                    PersonId = personId,
+                    RoleId = roleId,
+                    Status = "Active",
+                    AccessExpiresAt = accessExpiresAt
+                },
+                cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return memberId;
         }
         catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
         {

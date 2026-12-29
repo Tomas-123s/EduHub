@@ -11,6 +11,7 @@ import {
   Tag,
   User,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
@@ -20,6 +21,7 @@ import { TeacherDiscountsPage } from './teacher/TeacherDiscountsPage';
 import { TeacherMembersPage } from './teacher/TeacherMembersPage';
 import { TeacherPaymentsPage } from './teacher/TeacherPaymentsPage';
 import { TeacherAssessmentsPage } from './teacher/TeacherAssessmentsPage';
+import { TeacherUsageStatementsPage } from './teacher/TeacherUsageStatementsPage';
 import { API_BASE_URL, apiRequest, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { getStudyYearArabicName } from '../utils/studyYears';
@@ -33,6 +35,7 @@ import type {
 } from '../types/api';
 
 const navItems: NavItem[] = [
+  { label: 'كشوف رسوم الفيديو', to: '/teacher/usage-fees', icon: <Wallet className="h-4 w-4" /> },
   { label: 'نظرة عامة', to: '/teacher', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
   { label: 'الكورسات', to: '/teacher/courses', icon: <BookOpen className="h-4 w-4" /> },
   { label: 'الخصومات', to: '/teacher/discounts', icon: <Tag className="h-4 w-4" /> },
@@ -569,6 +572,7 @@ export function TeacherDashboard() {
         <Route path="courses/:courseId" element={<TeacherCourseDetailPage />} />
         <Route path="discounts" element={<TeacherDiscountsPage space={space} />} />
         <Route path="payments" element={<TeacherPaymentsPage />} />
+        <Route path="usage-fees" element={<TeacherUsageStatementsPage space={space} />} />
         <Route path="assessments" element={<TeacherAssessmentsPage />} />
         <Route path="members" element={<TeacherMembersPage space={space} />} />
         <Route path="posts" element={<TeacherPostsPage space={space} loading={loading} />} />
