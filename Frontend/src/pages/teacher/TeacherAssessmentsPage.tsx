@@ -6,13 +6,18 @@ import { StatusBadge } from '../../components/StatusBadge';
 import type {
   Assessment,
   AssessmentQuestion,
+  Course,
   PagedResult,
   StudentAnswer,
+  TeacherSpace,
 } from '../../types/api';
 
 export function TeacherAssessmentsPage() {
   const [searchParams] = useSearchParams();
   const [courseId, setCourseId] = useState(searchParams.get('courseId') ?? '');
+  const [courseSearch, setCourseSearch] = useState(searchParams.get('courseId') ?? '');
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [showCourseSuggestions, setShowCourseSuggestions] = useState(false);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
@@ -32,6 +37,27 @@ export function TeacherAssessmentsPage() {
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadCourses() {
+      try {
+        const space = await apiRequest<TeacherSpace>('/api/teacher-spaces/mine');
+        const result = await apiRequest<PagedResult<Course>>(
+          `/api/teacher-spaces/${space.teacherSpaceId}/courses?pageNumber=1&pageSize=200`,
+        );
+        if (cancelled) return;
+        setCourses(result.items.filter((course) => !course.isDeleted));
+        const initialCourse = result.items.find((course) => String(course.courseId) === searchParams.get('courseId'));
+        if (initialCourse) setCourseSearch(`${initialCourse.title} (#${initialCourse.courseId})`);
+      } catch {
+        if (!cancelled) setCourses([]);
+      }
+    }
+
+    void loadCourses();
+    return () => { cancelled = true; };
+  }, [searchParams]);
 
   const loadAssessments = useCallback(async (cid: number) => {
     const page = await apiRequest<PagedResult<Assessment>>(
@@ -173,13 +199,46 @@ export function TeacherAssessmentsPage() {
       <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
         <h2 className="text-lg font-extrabold text-slate-900">إدارة الامتحانات والواجبات</h2>
         <div className="flex flex-col sm:flex-row gap-3">
-          <input
-            type="number"
-            value={courseId}
-            onChange={(e) => setCourseId(e.target.value)}
-            placeholder="أدخل رقم الكورس (CourseId)"
-            className="sm:w-64 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-          />
+          <div className="relative sm:w-96">
+            <input
+              type="text"
+              value={courseSearch}
+              onFocus={() => setShowCourseSuggestions(true)}
+              onChange={(event) => {
+                setCourseSearch(event.target.value);
+                setCourseId('');
+                setShowCourseSuggestions(true);
+              }}
+              placeholder="ابحث عن الكورس بالاسم أو CourseId"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+            />
+            {showCourseSuggestions && courseSearch.trim() && (
+              <div className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                {courses
+                  .filter((course) =>
+                    course.title.toLocaleLowerCase().includes(courseSearch.trim().toLocaleLowerCase()) ||
+                    String(course.courseId) === courseSearch.trim(),
+                  )
+                  .slice(0, 10)
+                  .map((course) => (
+                    <button
+                      key={course.courseId}
+                      type="button"
+                      onClick={() => {
+                        setCourseId(String(course.courseId));
+                        setCourseSearch(`${course.title} (#${course.courseId})`);
+                        setShowCourseSuggestions(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-right text-sm hover:bg-blue-50"
+                    >
+                      <span className="font-semibold">{course.title}</span>
+                      <span className="shrink-0 text-xs text-slate-500">ID: {course.courseId}</span>
+                    </button>
+                  ))}
+                {courses.length === 0 && <p className="px-3.5 py-3 text-sm text-slate-500">لا توجد كورسات متاحة.</p>}
+              </div>
+            )}
+          </div>
         </div>
 
         {Number(courseId) > 0 && (

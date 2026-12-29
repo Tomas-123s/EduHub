@@ -10,6 +10,13 @@
     teacher plan, subscription, commission, payment, or receipt history.
 */
 
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 
@@ -168,38 +175,50 @@ BEGIN
 END;
 
 IF COL_LENGTH(N'dbo.CoursePayments', N'PlatformFeeTypeSnapshot') IS NULL
-BEGIN
-    ALTER TABLE dbo.CoursePayments ADD
-        PlatformFeeTypeSnapshot NVARCHAR(20) NULL,
-        PlatformFeeValueSnapshot DECIMAL(12,2) NULL,
-        PlatformFeeAmountSnapshot DECIMAL(12,2) NULL,
-        TeacherAmountSnapshot DECIMAL(12,2) NULL,
-        PaymentProvider NVARCHAR(40) NULL,
-        ProviderTransactionId NVARCHAR(150) NULL;
+    ALTER TABLE dbo.CoursePayments ADD PlatformFeeTypeSnapshot NVARCHAR(20) NULL;
+IF COL_LENGTH(N'dbo.CoursePayments', N'PlatformFeeValueSnapshot') IS NULL
+    ALTER TABLE dbo.CoursePayments ADD PlatformFeeValueSnapshot DECIMAL(12,2) NULL;
+IF COL_LENGTH(N'dbo.CoursePayments', N'PlatformFeeAmountSnapshot') IS NULL
+    ALTER TABLE dbo.CoursePayments ADD PlatformFeeAmountSnapshot DECIMAL(12,2) NULL;
+IF COL_LENGTH(N'dbo.CoursePayments', N'TeacherAmountSnapshot') IS NULL
+    ALTER TABLE dbo.CoursePayments ADD TeacherAmountSnapshot DECIMAL(12,2) NULL;
+IF COL_LENGTH(N'dbo.CoursePayments', N'PaymentProvider') IS NULL
+    ALTER TABLE dbo.CoursePayments ADD PaymentProvider NVARCHAR(40) NULL;
+IF COL_LENGTH(N'dbo.CoursePayments', N'ProviderTransactionId') IS NULL
+    ALTER TABLE dbo.CoursePayments ADD ProviderTransactionId NVARCHAR(150) NULL;
 
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_CoursePayments_Method')
     ALTER TABLE dbo.CoursePayments DROP CONSTRAINT CK_CoursePayments_Method;
-    ALTER TABLE dbo.CoursePayments ADD
-        CONSTRAINT CK_CoursePayments_Method CHECK (PaymentMethod IN (N'Gateway', N'Fawry', N'VodafoneCash', N'Cash')),
-        CONSTRAINT CK_CoursePayments_PlatformFeeSnapshot CHECK
-        (
-            (PlatformFeeTypeSnapshot IS NULL AND PlatformFeeValueSnapshot IS NULL AND
-             PlatformFeeAmountSnapshot IS NULL AND TeacherAmountSnapshot IS NULL) OR
-            (PlatformFeeTypeSnapshot IN (N'Fixed', N'Percentage') AND
-             PlatformFeeValueSnapshot IS NOT NULL AND PlatformFeeAmountSnapshot IS NOT NULL AND
-             TeacherAmountSnapshot IS NOT NULL AND
-             PlatformFeeValueSnapshot >= 0 AND PlatformFeeAmountSnapshot >= 0 AND
-             TeacherAmountSnapshot >= 0 AND
-             PlatformFeeAmountSnapshot + TeacherAmountSnapshot = FinalAmountSnapshot AND
-             (PlatformFeeTypeSnapshot <> N'Percentage' OR PlatformFeeValueSnapshot <= 100))
-        ),
-        CONSTRAINT CK_CoursePayments_Provider CHECK
-        ((PaymentProvider IS NULL AND ProviderTransactionId IS NULL) OR
-         (PaymentProvider IS NOT NULL AND ProviderTransactionId IS NOT NULL));
+GO
 
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_CoursePayments_Method')
+    ALTER TABLE dbo.CoursePayments ADD CONSTRAINT CK_CoursePayments_Method
+        CHECK (PaymentMethod IN (N'Gateway', N'Fawry', N'VodafoneCash', N'Cash'));
+
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_CoursePayments_PlatformFeeSnapshot')
+    ALTER TABLE dbo.CoursePayments ADD CONSTRAINT CK_CoursePayments_PlatformFeeSnapshot CHECK
+    (
+        (PlatformFeeTypeSnapshot IS NULL AND PlatformFeeValueSnapshot IS NULL AND
+         PlatformFeeAmountSnapshot IS NULL AND TeacherAmountSnapshot IS NULL) OR
+        (PlatformFeeTypeSnapshot IN (N'Fixed', N'Percentage') AND
+         PlatformFeeValueSnapshot IS NOT NULL AND PlatformFeeAmountSnapshot IS NOT NULL AND
+         TeacherAmountSnapshot IS NOT NULL AND
+         PlatformFeeValueSnapshot >= 0 AND PlatformFeeAmountSnapshot >= 0 AND
+         TeacherAmountSnapshot >= 0 AND
+         PlatformFeeAmountSnapshot + TeacherAmountSnapshot = FinalAmountSnapshot AND
+         (PlatformFeeTypeSnapshot <> N'Percentage' OR PlatformFeeValueSnapshot <= 100))
+    );
+
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_CoursePayments_Provider')
+    ALTER TABLE dbo.CoursePayments ADD CONSTRAINT CK_CoursePayments_Provider CHECK
+    ((PaymentProvider IS NULL AND ProviderTransactionId IS NULL) OR
+     (PaymentProvider IS NOT NULL AND ProviderTransactionId IS NOT NULL));
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.CoursePayments')
+               AND name = N'UX_CoursePayments_ProviderTransaction')
     CREATE UNIQUE INDEX UX_CoursePayments_ProviderTransaction
         ON dbo.CoursePayments(PaymentProvider, ProviderTransactionId)
         WHERE ProviderTransactionId IS NOT NULL;
-END;
 
 IF OBJECT_ID(N'dbo.VideoUsageFees', N'U') IS NULL
 BEGIN

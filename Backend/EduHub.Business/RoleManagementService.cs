@@ -207,6 +207,16 @@ public class RoleManagementService
         return await Role.GetAllAsync(connectionFactory, cancellationToken: cancellationToken);
     }
 
+    public async Task<List<UserAccountLookupResult>> SearchAccountsAsync(
+        DatabaseConnectionFactory connectionFactory,
+        string search,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        if (string.IsNullOrWhiteSpace(search)) return new List<UserAccountLookupResult>();
+        return await UserAccountLookupResult.SearchAsync(connectionFactory, search, cancellationToken);
+    }
+
     public async Task<List<Permission>> GetPermissionsAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);

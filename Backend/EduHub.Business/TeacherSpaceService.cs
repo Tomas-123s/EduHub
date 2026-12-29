@@ -125,6 +125,7 @@ public class TeacherSpaceService
         DatabaseConnectionFactory connectionFactory,
         int pageNumber,
         int pageSize,
+        string? search,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -133,6 +134,7 @@ public class TeacherSpaceService
             connectionFactory,
             offset,
             validatedPageSize,
+            search,
             cancellationToken);
 
         return new PagedResult<TeacherSpace>(items, pageNumber, validatedPageSize, totalCount);

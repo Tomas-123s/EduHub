@@ -34,6 +34,15 @@ public class AdminRolesController : ControllerBase
         return Ok(await _roleManagementService.GetRolesAsync(_connectionFactory, cancellationToken));
     }
 
+    [HttpGet("accounts/lookup")]
+    public async Task<ActionResult<List<UserAccountLookupResult>>> SearchAccounts(
+        [FromQuery] string search,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+        return Ok(await _roleManagementService.SearchAccountsAsync(_connectionFactory, search, cancellationToken));
+    }
+
     [HttpPost]
     public async Task<IActionResult> CreateRole(
         [FromBody] CreateRoleRequest request,

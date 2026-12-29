@@ -6,6 +6,7 @@ import type { PagedResult, SpaceBlockingReason, TeacherSpace } from '../../types
 
 export function AdminSpacesPage() {
   const [spaces, setSpaces] = useState<PagedResult<TeacherSpace> | null>(null);
+  const [spaceSearch, setSpaceSearch] = useState('');
   const [selectedSpaceId, setSelectedSpaceId] = useState<number | null>(null);
   const [reasons, setReasons] = useState<SpaceBlockingReason[]>([]);
   const [reasonType, setReasonType] = useState('UnpaidCommission');
@@ -23,10 +24,12 @@ export function AdminSpacesPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadSpaces = useCallback(async () => {
+  const loadSpaces = useCallback(async (search: string) => {
     try {
+      const query = new URLSearchParams({ pageNumber: '1', pageSize: '50' });
+      if (search.trim()) query.set('search', search.trim());
       const data = await apiRequest<PagedResult<TeacherSpace>>(
-        '/api/teacher-spaces?pageNumber=1&pageSize=50',
+        `/api/teacher-spaces?${query.toString()}`,
       );
       setSpaces(data);
     } catch (err) {
@@ -35,8 +38,9 @@ export function AdminSpacesPage() {
   }, []);
 
   useEffect(() => {
-    void loadSpaces();
-  }, [loadSpaces]);
+    const timer = window.setTimeout(() => void loadSpaces(spaceSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [loadSpaces, spaceSearch]);
 
   async function handleSelect(spaceId: number) {
     setSelectedSpaceId(spaceId);
@@ -86,7 +90,7 @@ export function AdminSpacesPage() {
       setDetails('');
       setSuccess('تم إضافة سبب حظر للمساحة.');
       await handleSelect(selectedSpaceId);
-      await loadSpaces();
+      await loadSpaces(spaceSearch);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر إضافة سبب الحظر.');
     }
@@ -103,7 +107,7 @@ export function AdminSpacesPage() {
       });
       setSuccess('تم حل سبب الحظر.');
       await handleSelect(selectedSpaceId);
-      await loadSpaces();
+      await loadSpaces(spaceSearch);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر حل سبب الحظر.');
     }
@@ -267,6 +271,13 @@ export function AdminSpacesPage() {
 
       <div className="bg-white rounded-2xl border border-slate-200 p-6">
         <h2 className="text-lg font-extrabold text-slate-900 mb-4">مساحات المعلمين</h2>
+        <input
+          type="search"
+          value={spaceSearch}
+          onChange={(event) => setSpaceSearch(event.target.value)}
+          placeholder="ابحث باسم المدرس أو المساحة أو بالـ ID"
+          className="mb-4 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+        />
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-right">
             <thead className="text-xs text-slate-500 border-b border-slate-200">
@@ -283,7 +294,10 @@ export function AdminSpacesPage() {
                 <tr key={s.teacherSpaceId}>
                   <td className="py-3 px-3 font-bold">{s.teacherSpaceId}</td>
                   <td className="py-3 px-3 font-bold text-slate-900">{s.name}</td>
-                  <td className="py-3 px-3">{s.ownerPersonId}</td>
+                  <td className="py-3 px-3">
+                    <span className="block">{s.ownerFullName ?? '—'}</span>
+                    <span className="text-xs text-slate-500">PersonId: {s.ownerPersonId}</span>
+                  </td>
                   <td className="py-3 px-3">
                     <StatusBadge status={s.status} />
                   </td>

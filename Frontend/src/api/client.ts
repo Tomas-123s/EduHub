@@ -4,7 +4,7 @@ const STORAGE_KEY = 'eduhub_auth_session';
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL as string | undefined
-)?.replace(/\/+$/, '') || 'https://localhost:7119';
+)?.replace(/\/+$/, '') || 'http://localhost:5242';
 
 export class ApiError extends Error {
   status: number;

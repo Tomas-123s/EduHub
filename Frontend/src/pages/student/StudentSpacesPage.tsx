@@ -47,6 +47,24 @@ export function StudentSpacesPage() {
             placeholder="ابحث باسم المدرس أو اسم المساحة التعليمية..."
             className="w-full rounded-xl border border-slate-300 pr-10 pl-4 py-2.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
           />
+          {searchQuery.trim() && spaces.length > 0 && (
+            <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+              {spaces.slice(0, 8).map((space) => (
+                <Link
+                  key={space.teacherSpaceId}
+                  to={`/student/spaces/${space.teacherSpaceId}`}
+                  state={{ space }}
+                  className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 text-right last:border-b-0 hover:bg-blue-50"
+                >
+                  <span>
+                    <span className="block text-sm font-bold text-slate-800">{space.name}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">المدرس: {space.teacherName}</span>
+                  </span>
+                  <span className="shrink-0 text-xs text-slate-500">مساحة #{space.teacherSpaceId}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

@@ -40,10 +40,11 @@ public class TeacherSpacesController : ControllerBase
     public async Task<ActionResult<PagedResult<TeacherSpace>>> GetPage(
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? search = null,
         CancellationToken cancellationToken = default)
     {
         await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
-        return Ok(await _teacherSpaceService.GetPageAsync(_connectionFactory, pageNumber, pageSize, cancellationToken));
+        return Ok(await _teacherSpaceService.GetPageAsync(_connectionFactory, pageNumber, pageSize, search, cancellationToken));
     }
 
     [HttpGet("browse")]

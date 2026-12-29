@@ -3,7 +3,7 @@ import { Loader2, UserPlus } from 'lucide-react';
 import { apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
-import type { SpaceMember, TeacherSpace } from '../../types/api';
+import type { PersonLookupResult, Role, SpaceMember, TeacherSpace } from '../../types/api';
 
 const SPACE_PERMISSION_KEYS = [
   'courses.manage',
@@ -25,6 +25,10 @@ interface Props {
 export function TeacherMembersPage({ space }: Props) {
   const [members, setMembers] = useState<SpaceMember[]>([]);
   const [personId, setPersonId] = useState('');
+  const [personSearch, setPersonSearch] = useState('');
+  const [studentSuggestions, setStudentSuggestions] = useState<PersonLookupResult[]>([]);
+  const [memberRoles, setMemberRoles] = useState<Role[]>([]);
+  const [showStudentSuggestions, setShowStudentSuggestions] = useState(false);
   const [roleId, setRoleId] = useState('');
   const [overrideMemberId, setOverrideMemberId] = useState('');
   const [overridePermissionId, setOverridePermissionId] = useState('');
@@ -46,20 +50,44 @@ export function TeacherMembersPage({ space }: Props) {
         `/api/teacher-spaces/${space.teacherSpaceId}/members`,
       );
       setMembers(data);
+      const roles = await apiRequest<Role[]>(`/api/teacher-spaces/${space.teacherSpaceId}/members/roles`);
+      const availableRoles = roles.filter((role) => role.name === 'Student' || role.name === 'Assistant');
+      setMemberRoles(availableRoles);
+      if (!roleId && availableRoles[0]) setRoleId(String(availableRoles[0].roleId));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر تحميل الأعضاء.');
     } finally {
       setLoading(false);
     }
-  }, [space]);
+  }, [roleId, space]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!space || !showStudentSuggestions || personSearch.trim().length === 0) {
+      setStudentSuggestions([]);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const query = encodeURIComponent(personSearch.trim());
+      void apiRequest<PersonLookupResult[]>(
+        `/api/teacher-spaces/${space.teacherSpaceId}/members/lookup-students?search=${query}`,
+      ).then(setStudentSuggestions).catch(() => setStudentSuggestions([]));
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [personSearch, showStudentSuggestions, space]);
+
   async function handleAddMember(e: FormEvent) {
     e.preventDefault();
     if (!space) return;
+    if (!personId) {
+      setError('اختار الطالب من الاقتراحات عشان نستخدم رقمه الصحيح.');
+      return;
+    }
     setError('');
     setSuccess('');
     try {
@@ -68,6 +96,8 @@ export function TeacherMembersPage({ space }: Props) {
         body: JSON.stringify({ personId: Number(personId), roleId: Number(roleId) }),
       });
       setPersonId('');
+      setPersonSearch('');
+      setStudentSuggestions([]);
       setRoleId('');
       setSuccess('تم إضافة العضو للمساحة.');
       await load();
@@ -280,22 +310,53 @@ export function TeacherMembersPage({ space }: Props) {
             إضافة طالب أو مساعد للمساحة
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="number"
-              required
-              value={personId}
-              onChange={(e) => setPersonId(e.target.value)}
-              placeholder="رقم الشخص (PersonId)"
-              className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-            />
-            <input
-              type="number"
+            <div className="relative">
+              <input
+                type="text"
+                required
+                value={personSearch}
+                onFocus={() => setShowStudentSuggestions(true)}
+                onChange={(e) => {
+                  setPersonSearch(e.target.value);
+                  setPersonId('');
+                  setShowStudentSuggestions(true);
+                }}
+                placeholder="ابحث عن الطالب بالاسم أو PersonId"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+              />
+              {showStudentSuggestions && studentSuggestions.length > 0 && (
+                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                  {studentSuggestions.map((student) => (
+                    <button
+                      key={student.personId}
+                      type="button"
+                      onClick={() => {
+                        setPersonId(String(student.personId));
+                        setPersonSearch(student.fullName);
+                        setShowStudentSuggestions(false);
+                        setStudentSuggestions([]);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-right text-sm hover:bg-blue-50"
+                    >
+                      <span className="font-semibold">{student.fullName}</span>
+                      <span className="shrink-0 text-xs text-slate-500">ID: {student.personId}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input type="hidden" required value={personId} />
+            </div>
+            <select
               required
               value={roleId}
               onChange={(e) => setRoleId(e.target.value)}
-              placeholder="رقم الدور (RoleId)"
-              className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-            />
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+            >
+              <option value="">اختار نوع العضو</option>
+              {memberRoles.map((role) => (
+                <option key={role.roleId} value={role.roleId}>{role.name}</option>
+              ))}
+            </select>
           </div>
           <button
             type="submit"

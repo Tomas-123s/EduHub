@@ -3,7 +3,7 @@ import { Loader2, Plus } from 'lucide-react';
 import { apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
-import type { Discount, TeacherSpace } from '../../types/api';
+import type { Course, Discount, PagedResult, TeacherSpace } from '../../types/api';
 
 interface Props {
   space: TeacherSpace | null;
@@ -15,6 +15,9 @@ export function TeacherDiscountsPage({ space }: Props) {
   const [discountType, setDiscountType] = useState<'Percentage' | 'Fixed'>('Percentage');
   const [discountValue, setDiscountValue] = useState('10');
   const [courseIdToLink, setCourseIdToLink] = useState<Record<number, string>>({});
+  const [courseSearchByDiscount, setCourseSearchByDiscount] = useState<Record<number, string>>({});
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [openCourseSearch, setOpenCourseSearch] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -37,6 +40,19 @@ export function TeacherDiscountsPage({ space }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!space) return;
+    let cancelled = false;
+    void apiRequest<PagedResult<Course>>(
+      `/api/teacher-spaces/${space.teacherSpaceId}/courses?pageNumber=1&pageSize=200`,
+    ).then((result) => {
+      if (!cancelled) setCourses(result.items.filter((course) => !course.isDeleted));
+    }).catch(() => {
+      if (!cancelled) setCourses([]);
+    });
+    return () => { cancelled = true; };
+  }, [space]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -86,6 +102,7 @@ export function TeacherDiscountsPage({ space }: Props) {
       await apiRequest(`/api/discounts/${discountId}/courses/${courseId}`, { method: 'POST' });
       setSuccess(`تم ربط الكورس #${courseId} بالخصم.`);
       setCourseIdToLink((prev) => ({ ...prev, [discountId]: '' }));
+      setCourseSearchByDiscount((prev) => ({ ...prev, [discountId]: '' }));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر ربط الكورس.');
     }
@@ -164,15 +181,42 @@ export function TeacherDiscountsPage({ space }: Props) {
                 {d.discountType === 'Percentage' ? `${d.discountValue}%` : `${d.discountValue} ج.م`}
               </p>
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  placeholder="رقم الكورس لربطه"
-                  value={courseIdToLink[d.discountId] ?? ''}
-                  onChange={(e) =>
-                    setCourseIdToLink((prev) => ({ ...prev, [d.discountId]: e.target.value }))
-                  }
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-blue-600"
-                />
+                <div className="relative flex-1">
+                  <input
+                    type="text"
+                    placeholder="ابحث عن الكورس بالاسم أو ID"
+                    value={courseSearchByDiscount[d.discountId] ?? ''}
+                    onFocus={() => setOpenCourseSearch(d.discountId)}
+                    onChange={(event) => {
+                      setCourseSearchByDiscount((prev) => ({ ...prev, [d.discountId]: event.target.value }));
+                      setCourseIdToLink((prev) => ({ ...prev, [d.discountId]: '' }));
+                      setOpenCourseSearch(d.discountId);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-blue-600"
+                  />
+                  {openCourseSearch === d.discountId && courseSearchByDiscount[d.discountId]?.trim() && (
+                    <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+                      {courses.filter((course) =>
+                        course.title.toLocaleLowerCase().includes(courseSearchByDiscount[d.discountId].trim().toLocaleLowerCase()) ||
+                        String(course.courseId) === courseSearchByDiscount[d.discountId].trim(),
+                      ).slice(0, 8).map((course) => (
+                        <button
+                          key={course.courseId}
+                          type="button"
+                          onClick={() => {
+                            setCourseIdToLink((prev) => ({ ...prev, [d.discountId]: String(course.courseId) }));
+                            setCourseSearchByDiscount((prev) => ({ ...prev, [d.discountId]: `${course.title} (#${course.courseId})` }));
+                            setOpenCourseSearch(null);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-right text-xs hover:bg-blue-50"
+                        >
+                          <span className="font-semibold">{course.title}</span>
+                          <span className="text-slate-500">ID: {course.courseId}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleLinkCourse(d.discountId)}

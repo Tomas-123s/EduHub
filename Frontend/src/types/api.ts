@@ -74,6 +74,7 @@ export interface Permission {
 export interface TeacherSpace {
   teacherSpaceId: number;
   ownerPersonId: number;
+  ownerFullName?: string | null;
   name: string;
   status: string;
   createdAt: string;
@@ -86,6 +87,19 @@ export interface TeacherSpaceSummary {
   teacherName: string;
   status: string;
   hasTeacherImage: boolean;
+}
+
+export interface PersonLookupResult {
+  personId: number;
+  fullName: string;
+}
+
+export interface UserAccountLookupResult {
+  userAccountId: number;
+  personId: number;
+  fullName: string;
+  loginPhone: string;
+  accountType: AccountType;
 }
 
 export interface TeacherSpaceStatusHistory {

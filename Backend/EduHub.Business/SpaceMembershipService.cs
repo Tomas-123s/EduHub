@@ -235,6 +235,31 @@ public class SpaceMembershipService
         return await SpaceMember.GetByTeacherSpaceIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
     }
 
+    public async Task<List<PersonLookupResult>> SearchAvailableStudentsAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        string search,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return new List<PersonLookupResult>();
+        }
+
+        return await PersonLookupResult.SearchAvailableStudentsForSpaceAsync(
+            connectionFactory, teacherSpaceId, search, cancellationToken);
+    }
+
+    public async Task<List<Role>> GetAvailableMemberRolesAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        List<Role> roles = await Role.GetAllAsync(connectionFactory, cancellationToken);
+        return roles.Where(role => role.Scope == "TeacherSpace" && role.IsActive).ToList();
+    }
+
     public async Task<SpaceMember?> GetActiveMembershipAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,

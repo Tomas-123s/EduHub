@@ -12,6 +12,8 @@ public class TeacherSpace
 
     public long OwnerPersonId { get; set; }
 
+    public string? OwnerFullName { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     public string Status { get; set; } = "Active";
@@ -298,6 +300,7 @@ public class TeacherSpace
         DatabaseConnectionFactory connectionFactory,
         int offset,
         int pageSize,
+        string? search,
         CancellationToken cancellationToken = default)
     {
         if (offset < 0)
@@ -312,12 +315,23 @@ public class TeacherSpace
 
         const string countSql = @"
             SELECT COUNT(*)
-            FROM dbo.TeacherSpaces;";
+            FROM dbo.TeacherSpaces ts
+            INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
+            WHERE @Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%'
+               OR p.FullName LIKE N'%' + @Search + N'%'
+               OR TRY_CONVERT(BIGINT, @Search) = ts.TeacherSpaceId
+               OR TRY_CONVERT(BIGINT, @Search) = ts.OwnerPersonId;";
 
         const string pageSql = @"
-            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt
-            FROM dbo.TeacherSpaces
-            ORDER BY TeacherSpaceId
+            SELECT ts.TeacherSpaceId, ts.OwnerPersonId, ts.Name, ts.Status, ts.CreatedAt, ts.UpdatedAt,
+                   p.FullName AS OwnerFullName
+            FROM dbo.TeacherSpaces ts
+            INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
+            WHERE @Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%'
+               OR p.FullName LIKE N'%' + @Search + N'%'
+               OR TRY_CONVERT(BIGINT, @Search) = ts.TeacherSpaceId
+               OR TRY_CONVERT(BIGINT, @Search) = ts.OwnerPersonId
+            ORDER BY ts.TeacherSpaceId
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
@@ -326,6 +340,7 @@ public class TeacherSpace
         int totalCount;
         await using (SqlCommand countCommand = new SqlCommand(countSql, connection))
         {
+            AddParameter(countCommand, "@Search", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(search) ? null : search.Trim(), size: 200);
 
             object? countResult = await countCommand.ExecuteScalarAsync(cancellationToken);
             totalCount = countResult is null || countResult == DBNull.Value ? 0 : Convert.ToInt32(countResult);
@@ -336,6 +351,7 @@ public class TeacherSpace
         {
         AddParameter(command, "@Offset", SqlDbType.Int, offset);
         AddParameter(command, "@PageSize", SqlDbType.Int, pageSize);
+        AddParameter(command, "@Search", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(search) ? null : search.Trim(), size: 200);
             await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -357,7 +373,9 @@ public class TeacherSpace
             FROM dbo.TeacherSpaces ts
             INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
             WHERE ts.Status = N'Active'
-              AND (@Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%' OR p.FullName LIKE N'%' + @Search + N'%')
+              AND (@Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%' OR p.FullName LIKE N'%' + @Search + N'%'
+                   OR TRY_CONVERT(BIGINT, @Search) = ts.TeacherSpaceId
+                   OR TRY_CONVERT(BIGINT, @Search) = ts.OwnerPersonId)
             ORDER BY ts.Name, ts.TeacherSpaceId;";
 
         string? cleanSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
@@ -445,6 +463,7 @@ public class TeacherSpace
             Status = reader.GetString(3),
             CreatedAt = reader.GetDateTime(4),
             UpdatedAt = reader.GetDateTime(5),
+            OwnerFullName = reader.FieldCount > 6 && !reader.IsDBNull(6) ? reader.GetString(6) : null,
         };
     }
 
