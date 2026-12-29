@@ -51,6 +51,12 @@ public record ConfigurePlatformFeesRequest(
 
 public record GenerateUsageStatementRequest(short BillingYear, byte BillingMonth);
 
+public record CreateOfflineCouponBatchRequest(int CouponCount);
+
+public record RedeemOfflineCouponRequest(string CouponCode);
+
+public record ConfigureTeacherPaymentAccountRequest(string MerchantAccountId, bool IsActive = true);
+
 public record GenerateMonthlyStatementRequest(
     long TeacherSpaceId,
     int BillingYear,

@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, GraduationCap, MessageSquare, Upload } from 'lucide-react';
+import { ArrowRight, BookOpen, GraduationCap, MessageSquare } from 'lucide-react';
 import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
-import { ReceiptList } from '../../components/ReceiptList';
 import { useAuth } from '../../context/AuthContext';
 import type {
   Course,
   PagedResult,
-  ReceiptMetadataResponse,
   SpaceMember,
   TeacherPost,
   TeacherSpaceSummary,
@@ -30,11 +28,7 @@ export function StudentSpaceDetailPage() {
   const [loading, setLoading] = useState(true);
 
   const [enrollMode, setEnrollMode] = useState<'Online' | 'Offline'>('Online');
-  const [paymentMethod, setPaymentMethod] = useState<'Fawry' | 'VodafoneCash' | 'OfflineCash'>('VodafoneCash');
   const [createdEnrollmentId, setCreatedEnrollmentId] = useState<number | null>(null);
-  const [paymentId, setPaymentId] = useState('');
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receipts, setReceipts] = useState<ReceiptMetadataResponse[]>([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -93,7 +87,7 @@ export function StudentSpaceDetailPage() {
           mode: enrollMode,
         }),
       });
-      setCreatedEnrollmentId(result.courseEnrollmentId);
+      setCreatedEnrollmentId(enrollMode === 'Online' ? result.courseEnrollmentId : null);
       setSuccess(
         `تم إنشاء طلب التسجيل رقم #${result.courseEnrollmentId} (${enrollMode === 'Online' ? 'أونلاين' : 'أوفلاين'}).`,
       );
@@ -107,43 +101,21 @@ export function StudentSpaceDetailPage() {
     setError('');
     setSuccess('');
     try {
-      const result = await apiRequest<{ coursePaymentId: number }>('/api/course-payments', {
+      const result = await apiRequest<{ coursePaymentId: number; checkoutUrl: string }>('/api/course-payments', {
         method: 'POST',
         body: JSON.stringify({
           courseEnrollmentId: createdEnrollmentId,
-          paymentMethod,
+          paymentMethod: 'Gateway',
           discountId: null,
         }),
       });
-      setPaymentId(String(result.coursePaymentId));
+      window.location.assign(result.checkoutUrl);
       setSuccess(`تم إنشاء سجل الدفع رقم #${result.coursePaymentId}.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر إنشاء سجل الدفع.');
     }
   }
 
-  async function handleUploadReceipt(e: FormEvent) {
-    e.preventDefault();
-    if (!paymentId || !receiptFile) return;
-    setError('');
-    setSuccess('');
-    const formData = new FormData();
-    formData.append('file', receiptFile);
-    try {
-      await apiRequest(`/api/course-payments/${Number(paymentId)}/receipts`, {
-        method: 'POST',
-        body: formData,
-      });
-      setSuccess('تم رفع إيصال الدفع بنجاح وهو الآن قيد مراجعة المعلم.');
-      setReceiptFile(null);
-      const list = await apiRequest<ReceiptMetadataResponse[]>(
-        `/api/course-payments/${Number(paymentId)}/receipts`,
-      );
-      setReceipts(list);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'تعذر رفع الإيصال.');
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -269,23 +241,13 @@ export function StudentSpaceDetailPage() {
         )}
       </div>
 
-      {createdEnrollmentId && (
+      {createdEnrollmentId && enrollMode === 'Online' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
           <h3 className="text-base font-extrabold text-slate-900">
             إتمام الدفع للتسجيل #{createdEnrollmentId}
           </h3>
           <div className="flex flex-col sm:flex-row gap-3">
-            <select
-              value={paymentMethod}
-              onChange={(e) =>
-                setPaymentMethod(e.target.value as 'Fawry' | 'VodafoneCash' | 'OfflineCash')
-              }
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
-            >
-              <option value="VodafoneCash">فودافون كاش</option>
-              <option value="Fawry">فوري</option>
-              <option value="OfflineCash">نقدي للمعلم (أوفلاين)</option>
-            </select>
+
             <button
               type="button"
               onClick={() => void handleCreatePayment()}
@@ -297,39 +259,7 @@ export function StudentSpaceDetailPage() {
         </div>
       )}
 
-      <form
-        onSubmit={handleUploadReceipt}
-        className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
-      >
-        <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <Upload className="h-5 w-5 text-blue-600" />
-          رفع إيصال الدفع (فوري / فودافون كاش)
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input
-            type="number"
-            required
-            value={paymentId}
-            onChange={(e) => setPaymentId(e.target.value)}
-            placeholder="رقم الدفع (CoursePaymentId)"
-            className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-          />
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-          />
-          <button
-            type="submit"
-            disabled={!paymentId || !receiptFile}
-            className="rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
-          >
-            رفع الإيصال
-          </button>
-        </div>
-        {receipts.length > 0 && <ReceiptList receipts={receipts} />}
-      </form>
+
 
       <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3">
         <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">

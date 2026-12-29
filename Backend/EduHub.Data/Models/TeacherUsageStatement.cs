@@ -18,6 +18,25 @@ public class TeacherUsageStatement
     public string Status { get; set; } = "Generated";
     public DateTime GeneratedAt { get; set; }
 
+    public static async Task<TeacherUsageStatement?> GetByIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long statementId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        const string sql = @"
+            SELECT TeacherUsageStatementId, TeacherSpaceId, TeacherSpaceIdSnapshot,
+                   TeacherSpaceNameSnapshot, TeacherPersonIdSnapshot, TeacherNameSnapshot,
+                   BillingYear, BillingMonth, TotalVideoFeeAmount, Status, GeneratedAt
+            FROM dbo.TeacherUsageStatements WHERE TeacherUsageStatementId = @StatementId;";
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@StatementId", SqlDbType.BigInt, statementId);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? Map(reader) : null;
+    }
+
     /// <summary>Returns statements for one space, newest period first.</summary>
     public static async Task<List<TeacherUsageStatement>> GetByTeacherSpaceAsync(
         DatabaseConnectionFactory connectionFactory,

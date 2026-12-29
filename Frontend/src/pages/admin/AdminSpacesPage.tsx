@@ -13,6 +13,8 @@ export function AdminSpacesPage() {
   const [limitType, setLimitType] = useState('MaxStudents');
   const [overrideMode, setOverrideMode] = useState<'Limit' | 'Unlimited'>('Limit');
   const [overrideValue, setOverrideValue] = useState('500');
+  const [paymobMerchantId, setPaymobMerchantId] = useState('');
+  const [paymobAccountActive, setPaymobAccountActive] = useState(true);
   const [teacherName, setTeacherName] = useState('');
   const [teacherPhone, setTeacherPhone] = useState('');
   const [teacherEmail, setTeacherEmail] = useState('');
@@ -38,13 +40,33 @@ export function AdminSpacesPage() {
 
   async function handleSelect(spaceId: number) {
     setSelectedSpaceId(spaceId);
+    const [reasonResult, accountResult] = await Promise.allSettled([
+      apiRequest<SpaceBlockingReason[]>(`/api/teacher-spaces/${spaceId}/blocking-reasons`),
+      apiRequest<{ merchantAccountId: string; isActive: boolean }>(`/api/admin/teacher-spaces/${spaceId}/payment-account`),
+    ]);
+    setReasons(reasonResult.status === 'fulfilled' ? reasonResult.value : []);
+    if (accountResult.status === 'fulfilled') {
+      setPaymobMerchantId(accountResult.value.merchantAccountId);
+      setPaymobAccountActive(accountResult.value.isActive);
+    } else {
+      setPaymobMerchantId('');
+      setPaymobAccountActive(true);
+    }
+  }
+
+  async function handleSavePaymobAccount(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedSpaceId) return;
+    setError('');
+    setSuccess('');
     try {
-      const data = await apiRequest<SpaceBlockingReason[]>(
-        `/api/teacher-spaces/${spaceId}/blocking-reasons`,
-      );
-      setReasons(data);
-    } catch {
-      setReasons([]);
+      await apiRequest(`/api/admin/teacher-spaces/${selectedSpaceId}/payment-account`, {
+        method: 'PUT',
+        body: JSON.stringify({ merchantAccountId: paymobMerchantId.trim(), isActive: paymobAccountActive }),
+      });
+      setSuccess('تم حفظ حساب Paymob المرتبط بالمدرس.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حفظ حساب Paymob.');
     }
   }
 
@@ -374,6 +396,26 @@ export function AdminSpacesPage() {
               className="rounded-xl bg-blue-600 text-white px-5 py-2 text-sm font-bold hover:bg-blue-700 cursor-pointer"
             >
               حفظ التعديل
+            </button>
+          </form>
+
+          <form onSubmit={handleSavePaymobAccount} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 lg:col-span-2">
+            <h3 className="text-base font-extrabold text-slate-900">حساب تحصيل المدرس على Paymob</h3>
+            <p className="text-sm text-slate-500">اكتب connected merchant ID الذي زودك به Paymob بعد ربط حساب المدرس.</p>
+            <input
+              required
+              value={paymobMerchantId}
+              onChange={(event) => setPaymobMerchantId(event.target.value)}
+              dir="ltr"
+              placeholder="Connected merchant ID"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+            />
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={paymobAccountActive} onChange={(event) => setPaymobAccountActive(event.target.checked)} />
+              الحساب نشط لاستقبال مدفوعات الطلاب
+            </label>
+            <button type="submit" className="rounded-xl bg-teal-600 px-5 py-2 text-sm font-bold text-white hover:bg-teal-700">
+              حفظ حساب Paymob
             </button>
           </form>
         </div>

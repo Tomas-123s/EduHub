@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, ClipboardCheck, GraduationCap, MessageSquare, Search, User } from 'lucide-react';
+import { BookOpen, ClipboardCheck, GraduationCap, MessageSquare, Search, Ticket, User } from 'lucide-react';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
@@ -7,12 +7,14 @@ import { StudentSpacesPage } from './student/StudentSpacesPage';
 import { StudentSpaceDetailPage } from './student/StudentSpaceDetailPage';
 import { StudentEnrollmentsPage } from './student/StudentEnrollmentsPage';
 import { StudentAssessmentPage } from './student/StudentAssessmentPage';
+import { StudentOfflineCouponPage } from './student/StudentOfflineCouponPage';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { getStudyYearArabicName } from '../utils/studyYears';
 import type { StudyYear } from '../types/api';
 
 const navItems: NavItem[] = [
+  { label: 'تفعيل كوبون أوفلاين', to: '/student/offline-coupon', icon: <Ticket className="h-4 w-4" /> },
   { label: 'نظرة عامة', to: '/student', icon: <GraduationCap className="h-4 w-4" />, end: true },
   { label: 'استكشاف مساحات المعلمين', to: '/student/spaces', icon: <Search className="h-4 w-4" /> },
   { label: 'كورساتي وامتحاناتي', to: '/student/enrollments', icon: <BookOpen className="h-4 w-4" /> },
@@ -103,6 +105,7 @@ export function StudentDashboard() {
         <Route path="spaces" element={<StudentSpacesPage />} />
         <Route path="spaces/:teacherSpaceId" element={<StudentSpaceDetailPage />} />
         <Route path="enrollments" element={<StudentEnrollmentsPage />} />
+        <Route path="offline-coupon" element={<StudentOfflineCouponPage />} />
         <Route path="assessments/:assessmentId" element={<StudentAssessmentPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Routes>

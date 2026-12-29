@@ -49,4 +49,39 @@ public class TeacherUsageStatementService
         ArgumentNullException.ThrowIfNull(connectionFactory);
         return TeacherUsageStatement.GetByTeacherSpaceAsync(connectionFactory, teacherSpaceId, cancellationToken);
     }
+
+    public async Task<(long PaymentId, decimal Amount, TeacherUsageStatement Statement)> BeginPaymentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long statementId,
+        long actorPersonId,
+        CancellationToken cancellationToken = default)
+    {
+        TeacherUsageStatement statement = await TeacherUsageStatement.GetByIdAsync(
+            connectionFactory, statementId, cancellationToken)
+            ?? throw new InvalidOperationException("Usage statement was not found.");
+        bool isAdmin = await _authorizationService.IsPlatformAdminAsync(connectionFactory, actorPersonId, cancellationToken);
+        bool isOwner = await _authorizationService.IsSpaceOwnerAsync(
+            connectionFactory, statement.TeacherSpaceIdSnapshot, actorPersonId, cancellationToken);
+        if (!isAdmin && !isOwner) throw new UnauthorizedAccessException("Only the TeacherSpace owner can pay this usage statement.");
+
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        (long paymentId, decimal amount) = await TeacherUsageStatementPayment.CreatePendingAsync(
+            transaction, statementId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (paymentId, amount, statement);
+    }
+
+    public async Task ConfirmGatewayPaymentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long statementId,
+        string provider,
+        string providerTransactionId,
+        decimal amountPaid,
+        CancellationToken cancellationToken = default)
+    {
+        await using DatabaseTransaction transaction = await DatabaseTransaction.BeginAsync(connectionFactory, cancellationToken);
+        await TeacherUsageStatementPayment.ConfirmAsync(
+            transaction, statementId, provider, providerTransactionId, amountPaid, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
 }

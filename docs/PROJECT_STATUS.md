@@ -2,13 +2,21 @@
 
 ## Current phase
 
-Implementation of the approved teacher usage-fee change (database script prepared; backend and frontend work in progress).
+Implementation of the teacher usage-fee model (core backend and frontend paths implemented; external merchant setup and database application remain).
 
 ## Current task
 
-On 2026-12-30, the user requested replacing new teacher plans/subscriptions and the old commission model with prepaid offline coupons, split online course payments, and per-video fees. Existing legacy financial history is retained. The user asked to defer further BRD changes until the end of implementation. `Database/Scripts/10_AddUsageBasedTeacherFees.sql` is prepared but has not been run against SQL Server. Backend implementation now includes admin fee settings, online fee snapshots, per-video fee snapshots, monthly usage statement generation, and teacher statement viewing. Offline coupon purchase/redemption and the payment gateway callback/settlement flows are still incomplete.
+On 2026-12-30, the user requested replacing new teacher plans/subscriptions and the old commission model with prepaid offline coupons, split online course payments, and per-video fees. Existing legacy financial history is retained. The user asked to defer further BRD changes until the end of implementation. `Database/Scripts/10_AddUsageBasedTeacherFees.sql` is prepared but has not been run against SQL Server. The implementation now includes offline coupon checkout/redemption, Paymob payment intentions and verified callbacks, configured online course split settlement, per-video fee snapshots, monthly statements, and statement checkout. ASP.NET and React build checks succeeded. No live Paymob transaction or database workflow has been exercised.
 
 ## Completed and verified
+
+### Teacher usage-fee update
+- Added admin-configurable offline coupon, online platform fee, and per-video fee settings with immutable charge snapshots.
+- Added prepaid Paymob coupon checkout, one-time code storage (hash plus encrypted printable copy), one-month membership redemption, and repeated-use protection.
+- Added Paymob online course split checkout, teacher connected-account configuration, HMAC-verified normal/split callbacks, and persisted Paymob order-to-payment matching.
+- Added monthly video-fee statement generation, teacher viewing, and Paymob statement payment that marks its video fees paid after callback confirmation.
+- Frontend build succeeded with `npm.cmd --prefix Frontend run build`. Backend build succeeded with zero warnings/errors using a temporary output directory because the running API holds the default output files.
+- Prepared `Database/Scripts/10_AddUsageBasedTeacherFees.sql`; it has not been run against SQL Server. No live Paymob sandbox transaction was run.
 
 ### Database (SQL Server — `EduHub`)
 - Logical ERD approved and physical schema created (`Database/Scripts/01_CreateEduHub.sql`).
@@ -75,11 +83,11 @@ On 2026-12-30, the user requested replacing new teacher plans/subscriptions and 
 
 ## Next task
 
-Complete the offline coupon batch purchase and redemption flow, then implement and connect verified Paymob callbacks for online payments and usage-statement settlements. After implementation is complete, reconcile/update the BRD only when the user asks. Do not run SQL scripts against the user's database.
+Apply the reviewed database script in SSMS, configure Paymob credentials and connected merchant accounts outside source control, then exercise sandbox payment callbacks end-to-end. Do not run SQL scripts against the user's database. Update the BRD only when the user asks.
 
 ## Current blocking decisions
 
-- Paymob merchant configuration and connected merchant identifiers are required for real split settlement; no secrets or identifiers are committed to source control.
+- Paymob split-amount capability must be enabled, and platform/teacher connected merchant IDs plus credentials must be configured outside source control.
 - Coupon expiry/refund rules and whether one month means 30 days or a calendar month remain unspecified.
 
 ## Notes

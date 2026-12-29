@@ -49,6 +49,39 @@ BEGIN
     VALUES (1);
 END;
 
+IF OBJECT_ID(N'dbo.TeacherPaymentAccounts', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TeacherPaymentAccounts
+    (
+        TeacherSpaceId BIGINT NOT NULL CONSTRAINT PK_TeacherPaymentAccounts PRIMARY KEY,
+        PaymentProvider NVARCHAR(40) NOT NULL,
+        MerchantAccountId NVARCHAR(100) NOT NULL,
+        IsActive BIT NOT NULL CONSTRAINT DF_TeacherPaymentAccounts_IsActive DEFAULT 1,
+        UpdatedByPersonId BIGINT NOT NULL,
+        UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_TeacherPaymentAccounts_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_TeacherPaymentAccounts_TeacherSpaces FOREIGN KEY (TeacherSpaceId)
+            REFERENCES dbo.TeacherSpaces(TeacherSpaceId),
+        CONSTRAINT FK_TeacherPaymentAccounts_UpdatedBy FOREIGN KEY (UpdatedByPersonId)
+            REFERENCES dbo.People(PersonId),
+        CONSTRAINT CK_TeacherPaymentAccounts_Provider CHECK (PaymentProvider = N'Paymob')
+    );
+END;
+
+IF OBJECT_ID(N'dbo.PaymobPaymentOrderLinks', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PaymobPaymentOrderLinks
+    (
+        PaymobOrderId BIGINT NOT NULL CONSTRAINT PK_PaymobPaymentOrderLinks PRIMARY KEY,
+        PaymentType NVARCHAR(30) NOT NULL,
+        InternalRecordId BIGINT NOT NULL,
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_PaymobPaymentOrderLinks_CreatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT CK_PaymobPaymentOrderLinks_Type CHECK
+            (PaymentType IN (N'OfflineCouponBatch', N'CoursePayment', N'UsageStatement'))
+    );
+    CREATE INDEX IX_PaymobPaymentOrderLinks_Record
+        ON dbo.PaymobPaymentOrderLinks(PaymentType, InternalRecordId, CreatedAt DESC);
+END;
+
 IF OBJECT_ID(N'dbo.OfflineCouponBatches', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.OfflineCouponBatches
@@ -127,6 +160,11 @@ BEGIN
     CREATE INDEX IX_OfflineAccessCoupons_StudentExpiry
         ON dbo.OfflineAccessCoupons(RedeemedByPersonId, AccessExpiresAt)
         WHERE RedeemedByPersonId IS NOT NULL;
+END;
+
+IF COL_LENGTH(N'dbo.OfflineAccessCoupons', N'CouponCodeCiphertext') IS NULL
+BEGIN
+    ALTER TABLE dbo.OfflineAccessCoupons ADD CouponCodeCiphertext VARBINARY(MAX) NULL;
 END;
 
 IF COL_LENGTH(N'dbo.CoursePayments', N'PlatformFeeTypeSnapshot') IS NULL
@@ -268,6 +306,14 @@ BEGIN
         WHERE ProviderTransactionId IS NOT NULL;
     CREATE INDEX IX_TeacherUsageStatementPayments_StatementStatus
         ON dbo.TeacherUsageStatementPayments(TeacherUsageStatementId, Status, CreatedAt);
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.TeacherUsageStatementPayments')
+               AND name = N'UX_TeacherUsageStatementPayments_OnePending')
+BEGIN
+    CREATE UNIQUE INDEX UX_TeacherUsageStatementPayments_OnePending
+        ON dbo.TeacherUsageStatementPayments(TeacherUsageStatementId)
+        WHERE Status = N'Pending';
 END;
 
 COMMIT TRANSACTION;

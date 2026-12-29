@@ -17,17 +17,20 @@ public class CoursePaymentsController : ControllerBase
     private readonly CoursePaymentService _paymentService;
     private readonly DiscountService _discountService;
     private readonly ApiAccessHelper _accessHelper;
+    private readonly PaymobIntentionService _paymob;
 
     public CoursePaymentsController(
         DatabaseConnectionFactory connectionFactory,
         CoursePaymentService paymentService,
         DiscountService discountService,
-        ApiAccessHelper accessHelper)
+        ApiAccessHelper accessHelper,
+        PaymobIntentionService paymob)
     {
         _connectionFactory = connectionFactory;
         _paymentService = paymentService;
         _discountService = discountService;
         _accessHelper = accessHelper;
+        _paymob = paymob;
     }
 
     [HttpPost]
@@ -42,6 +45,20 @@ public class CoursePaymentsController : ControllerBase
             SpacePermissions.PaymentsReview,
             cancellationToken);
 
+        _paymob.EnsureConfigured();
+        string platformMerchantId = _paymob.GetPlatformMerchantId();
+        CourseEnrollment enrollment = await CourseEnrollment.GetByIdAsync(
+            _connectionFactory, request.CourseEnrollmentId, cancellationToken: cancellationToken)
+            ?? throw new KeyNotFoundException("Course enrollment not found.");
+        Course course = await Course.GetByIdAsync(
+            _connectionFactory, enrollment.CourseId, cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException("Course was not found.");
+        TeacherPaymentAccount teacherAccount = await TeacherPaymentAccount.GetByTeacherSpaceIdAsync(
+            _connectionFactory, course.TeacherSpaceId, cancellationToken)
+            ?? throw new InvalidOperationException("Teacher Paymob account is not configured yet.");
+        if (!teacherAccount.IsActive)
+            throw new InvalidOperationException("Teacher Paymob account is inactive.");
+
         long paymentId = await _paymentService.CreatePaymentAsync(
             _connectionFactory,
             request.CourseEnrollmentId,
@@ -50,7 +67,27 @@ public class CoursePaymentsController : ControllerBase
             DateTime.UtcNow,
             cancellationToken);
 
-        return StatusCode(StatusCodes.Status201Created, new { coursePaymentId = paymentId });
+        CoursePayment payment = await CoursePayment.GetByIdAsync(
+            _connectionFactory, paymentId, cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException("Created course payment could not be loaded.");
+        Person student = await Person.GetByIdAsync(
+            _connectionFactory, payment.StudentPersonIdSnapshot, cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException("Student account was not found.");
+        PaymobCheckout checkout = await _paymob.CreateCourseCheckoutAsync(
+            paymentId,
+            payment.CourseTitleSnapshot,
+            payment.FinalAmountSnapshot,
+            payment.PlatformFeeAmountSnapshot ?? throw new InvalidOperationException("Platform fee snapshot is missing."),
+            platformMerchantId,
+            teacherAccount.MerchantAccountId,
+            payment.StudentNameSnapshot,
+            payment.StudentPhoneSnapshot,
+            student.Email,
+            cancellationToken);
+        await PaymobPaymentOrderLink.SaveAsync(
+            _connectionFactory, checkout.OrderId, "CoursePayment", paymentId, cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new { coursePaymentId = paymentId, checkoutUrl = checkout.CheckoutUrl });
     }
 
     [HttpPost("{coursePaymentId:long}/confirm-cash")]

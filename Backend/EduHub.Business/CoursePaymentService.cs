@@ -312,6 +312,10 @@ public class CoursePaymentService
         {
             throw new InvalidOperationException("Proofs can only be submitted for a Pending payment.");
         }
+        if (payment.PaymentMethod == "Gateway")
+        {
+            throw new InvalidOperationException("New Online course payments are confirmed by the payment gateway and do not accept manual receipts.");
+        }
 
         CoursePaymentReceipt? pendingReceipt = await CoursePaymentReceipt.GetPendingByCoursePaymentIdAsync(
             connectionFactory,
