@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, GraduationCap, MessageSquare, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, ClipboardCheck, GraduationCap, Loader2, MessageSquare, Star } from 'lucide-react';
 import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import type {
+  Assessment,
   Course,
+  CourseEnrollment,
+  CourseSection,
+  Lesson,
   PagedResult,
   SpaceMember,
   TeacherPost,
@@ -34,6 +38,13 @@ export function StudentSpaceDetailPage() {
   const [myRating, setMyRating] = useState<number | null>(null);
   const [ratingSaving, setRatingSaving] = useState(false);
 
+  const [enrollmentsByCourse, setEnrollmentsByCourse] = useState<Record<number, CourseEnrollment>>({});
+  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
+  const [contentLoading, setContentLoading] = useState(false);
+  const [sections, setSections] = useState<CourseSection[]>([]);
+  const [lessonsBySection, setLessonsBySection] = useState<Record<number, Lesson[]>>({});
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
+
   const loadData = useCallback(async () => {
     if (!numericSpaceId || !account) return;
     setLoading(true);
@@ -59,11 +70,26 @@ export function StudentSpaceDetailPage() {
           `/api/teacher-spaces/${numericSpaceId}/members/active/${account.personId}`,
         );
         setMembership(activeMember);
-        const currentRating = await apiRequest<number | null>(`/api/teacher-spaces/${numericSpaceId}/rating`);
+        const [currentRating, enrollmentsPage] = await Promise.all([
+          apiRequest<number | null>(`/api/teacher-spaces/${numericSpaceId}/rating`),
+          apiRequest<PagedResult<CourseEnrollment>>(
+            `/api/enrollments/member/${activeMember.spaceMemberId}?pageNumber=1&pageSize=100`,
+          ),
+        ]);
         setMyRating(currentRating);
+
+        const map: Record<number, CourseEnrollment> = {};
+        for (const en of enrollmentsPage.items) {
+          const existing = map[en.courseId];
+          if (!existing || (existing.status !== 'Active' && en.status === 'Active')) {
+            map[en.courseId] = en;
+          }
+        }
+        setEnrollmentsByCourse(map);
       } catch {
         setMembership(null);
         setMyRating(null);
+        setEnrollmentsByCourse({});
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر تحميل بيانات المساحة.');
@@ -96,8 +122,40 @@ export function StudentSpaceDetailPage() {
       setSuccess(
         `تم إنشاء طلب التسجيل رقم #${result.courseEnrollmentId} (${enrollMode === 'Online' ? 'أونلاين' : 'أوفلاين'}).`,
       );
+      await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر التسجيل في الكورس.');
+    }
+  }
+
+  async function handleOpenCourseContent(course: Course) {
+    setSelectedCourse(course);
+    setContentLoading(true);
+    setError('');
+    try {
+      const [sec, assessPage] = await Promise.all([
+        apiRequest<CourseSection[]>(`/api/courses/${course.courseId}/sections`),
+        apiRequest<PagedResult<Assessment>>(
+          `/api/courses/${course.courseId}/assessments?pageNumber=1&pageSize=50`,
+        ),
+      ]);
+      setSections(sec);
+      setAssessments(assessPage.items.filter((a) => a.isPublished));
+
+      const map: Record<number, Lesson[]> = {};
+      await Promise.all(
+        sec.map(async (s) => {
+          const l = await apiRequest<Lesson[]>(
+            `/api/courses/sections/${s.courseSectionId}/lessons`,
+          );
+          map[s.courseSectionId] = l.filter((item) => item.isPublished);
+        }),
+      );
+      setLessonsBySection(map);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تحميل محتوى الكورس والامتحانات.');
+    } finally {
+      setContentLoading(false);
     }
   }
 
@@ -252,36 +310,137 @@ export function StudentSpaceDetailPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {courses.map((c) => (
-              <div
-                key={c.courseId}
-                className="overflow-hidden bg-white rounded-2xl border border-slate-200"
-              >
-                <div className="aspect-square w-full overflow-hidden bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
-                  {c.hasImage ? <img src={`${API_BASE_URL}/api/courses/${c.courseId}/image`} alt={c.title} className="h-full w-full object-cover" /> : <BookOpen className="h-16 w-16 text-white" />}
-                </div>
-                <div className="space-y-3 p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <h4 className="font-extrabold text-slate-900">{c.title}</h4>
-                  <StatusBadge status="Active" />
-                </div>
-                {c.description && (
-                  <p className="text-xs text-slate-500 line-clamp-2">{c.description}</p>
-                )}
-                <p className="text-sm font-bold text-blue-600">{c.originalPrice} ج.م</p>
-                <button
-                  type="button"
-                  onClick={() => void handleEnroll(c.courseId)}
-                  className="w-full rounded-xl bg-blue-600 text-white py-2 text-xs font-bold hover:bg-blue-700 cursor-pointer"
+            {courses.map((c) => {
+              const enrollment = enrollmentsByCourse[c.courseId];
+              const isEnrolledActive = enrollment?.status === 'Active';
+              const isEnrolledPending = enrollment?.status === 'Pending';
+              return (
+                <div
+                  key={c.courseId}
+                  className="overflow-hidden bg-white rounded-2xl border border-slate-200 flex flex-col"
                 >
-                  تسجيل ({enrollMode === 'Online' ? 'أونلاين' : 'أوفلاين'})
-                </button>
+                  <div className="aspect-square w-full overflow-hidden bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
+                    {c.hasImage ? (
+                      <img
+                        src={`${API_BASE_URL}/api/courses/${c.courseId}/image`}
+                        alt={c.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <BookOpen className="h-16 w-16 text-white" />
+                    )}
+                  </div>
+                  <div className="space-y-3 p-5 flex-1 flex flex-col justify-between">
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-extrabold text-slate-900">{c.title}</h4>
+                        <StatusBadge
+                          status={isEnrolledActive ? 'Active' : isEnrolledPending ? 'Pending' : 'Active'}
+                        />
+                      </div>
+                      {c.description && (
+                        <p className="text-xs text-slate-500 line-clamp-2">{c.description}</p>
+                      )}
+                      <p className="text-sm font-bold text-blue-600">{c.originalPrice} ج.م</p>
+                    </div>
+
+                    {isEnrolledActive ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenCourseContent(c)}
+                        className="w-full rounded-xl bg-teal-600 text-white py-2 text-xs font-bold hover:bg-teal-700 cursor-pointer"
+                      >
+                        فتح المحتوى والامتحانات
+                      </button>
+                    ) : isEnrolledPending ? (
+                      <div className="w-full text-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200 py-2 text-xs font-bold">
+                        تم التسجيل — بانتظار التفعيل
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleEnroll(c.courseId)}
+                        className="w-full rounded-xl bg-blue-600 text-white py-2 text-xs font-bold hover:bg-blue-700 cursor-pointer"
+                      >
+                        تسجيل ({enrollMode === 'Online' ? 'أونلاين' : 'أوفلاين'})
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {selectedCourse && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              <BookOpen className="h-5 w-5 text-blue-600" />
+              محتوى الكورس: {selectedCourse.title}
+            </h3>
+            {contentLoading ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-slate-500 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                جارٍ تحميل الدروس...
+              </div>
+            ) : sections.length === 0 ? (
+              <p className="text-sm text-slate-500">لا توجد أقسام منشورة بعد.</p>
+            ) : (
+              sections.map((s) => (
+                <div key={s.courseSectionId} className="rounded-xl border border-slate-200 p-4 space-y-2">
+                  <div className="font-extrabold text-sm text-slate-900">
+                    {s.sortOrder}. {s.title}
+                  </div>
+                  {(lessonsBySection[s.courseSectionId] ?? []).length === 0 ? (
+                    <p className="text-xs text-slate-500">لا توجد دروس منشورة في هذا القسم.</p>
+                  ) : (
+                    <ul className="space-y-1 text-xs text-slate-600 pr-4 list-disc">
+                      {(lessonsBySection[s.courseSectionId] ?? []).map((l) => (
+                        <li key={l.lessonId}>{l.title}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              <ClipboardCheck className="h-5 w-5 text-indigo-600" />
+              الامتحانات والواجبات المتاحة
+            </h3>
+            {contentLoading ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-slate-500 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                جارٍ تحميل الامتحانات...
+              </div>
+            ) : assessments.length === 0 ? (
+              <p className="text-sm text-slate-500">لا توجد امتحانات منشورة حاليًا.</p>
+            ) : (
+              assessments.map((a) => (
+                <div
+                  key={a.assessmentId}
+                  className="rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="font-extrabold text-sm text-slate-900">{a.title}</div>
+                    <div className="text-xs text-slate-500">{a.assessmentType}</div>
+                  </div>
+                  <Link
+                    to={`/student/assessments/${a.assessmentId}`}
+                    className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700"
+                  >
+                    ابدأ
+                  </Link>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
 
       {createdEnrollmentId && enrollMode === 'Online' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">

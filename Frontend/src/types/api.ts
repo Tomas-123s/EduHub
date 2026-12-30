@@ -95,6 +95,7 @@ export interface TeacherSpaceSummary {
   teacherPersonId: number;
   name: string;
   teacherName: string;
+  subjectName?: string | null;
   description: string | null;
   averageRating: number;
   ratingCount: number;
@@ -253,6 +254,16 @@ export interface ReceiptMetadataResponse {
   imageDeleteAfter: string | null;
   imageDeletedAt: string | null;
   hasImageData: boolean;
+}
+
+export interface TeacherReceiptSummary extends ReceiptMetadataResponse {
+  coursePaymentId: number;
+  studentName: string;
+  studentPhone: string;
+  courseTitle: string;
+  finalAmount: number;
+  paymentMethod: string;
+  paymentStatus: string;
 }
 
 export interface Assessment {

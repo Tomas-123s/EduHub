@@ -47,15 +47,38 @@ public class TeacherSpacesController : ControllerBase
         return Ok(await _teacherSpaceService.GetPageAsync(_connectionFactory, pageNumber, pageSize, search, cancellationToken));
     }
 
+    [HttpGet("subjects")]
+    public async Task<ActionResult<List<string>>> GetSubjects(CancellationToken cancellationToken = default)
+    {
+        List<string> subjects = await _cache.GetOrCreateAsync(
+            _cache.SubjectsKey,
+            TimeSpan.FromMinutes(30),
+            () => TeachingSubject.GetAllActiveAsync(_connectionFactory, cancellationToken));
+
+        return Ok(subjects);
+    }
+
     [HttpGet("browse")]
     public async Task<ActionResult<List<TeacherSpaceSummary>>> Browse(
         [FromQuery] string? search = null,
+        [FromQuery] string? subject = null,
         CancellationToken cancellationToken = default)
     {
         List<TeacherSpaceSummary> items = await _cache.GetOrCreateAsync(
-            _cache.SpacesBrowseKey(search),
+            _cache.SpacesBrowseKey(search, subject),
             TimeSpan.FromMinutes(2),
-            () => _teacherSpaceService.BrowseActiveAsync(_connectionFactory, search, cancellationToken));
+            () => _teacherSpaceService.BrowseActiveAsync(_connectionFactory, search, subject, cancellationToken));
+
+        return Ok(items);
+    }
+
+    [HttpGet("my-joined")]
+    public async Task<ActionResult<List<TeacherSpaceSummary>>> GetMyJoined(CancellationToken cancellationToken = default)
+    {
+        List<TeacherSpaceSummary> items = await _teacherSpaceService.GetJoinedByStudentAsync(
+            _connectionFactory,
+            User.GetPersonId(),
+            cancellationToken);
 
         return Ok(items);
     }

@@ -41,11 +41,14 @@ public class AppCacheHelper
 
     public string StudyYearsKey => "study-years:all";
 
-    public string SpacesBrowseKey(string? search)
+    public string SpacesBrowseKey(string? search, string? subject = null)
     {
-        string normalized = (search ?? string.Empty).Trim().ToLowerInvariant();
-        return $"spaces:v{Volatile.Read(ref _spacesVersion)}:browse:{normalized}";
+        string normalizedSearch = (search ?? string.Empty).Trim().ToLowerInvariant();
+        string normalizedSubject = (subject ?? string.Empty).Trim().ToLowerInvariant();
+        return $"spaces:v{Volatile.Read(ref _spacesVersion)}:browse:{normalizedSubject}:{normalizedSearch}";
     }
+
+    public string SubjectsKey => "teaching-subjects:all";
 
     public string SpaceImageKey(long teacherSpaceId) => $"spaces:image:{teacherSpaceId}";
 

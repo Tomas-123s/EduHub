@@ -202,6 +202,30 @@ public class CoursePaymentsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("/api/teacher-spaces/{teacherSpaceId:long}/receipts")]
+    public async Task<ActionResult<List<TeacherReceiptSummary>>> GetSpaceReceipts(
+        long teacherSpaceId,
+        [FromQuery] string? search = null,
+        [FromQuery] string? status = null,
+        CancellationToken cancellationToken = default)
+    {
+        await _accessHelper.EnsureSpacePermissionAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            User.GetPersonId(),
+            SpacePermissions.PaymentsReview,
+            cancellationToken);
+
+        List<TeacherReceiptSummary> items = await _paymentService.GetReceiptsByTeacherSpaceAsync(
+            _connectionFactory,
+            teacherSpaceId,
+            search,
+            status,
+            cancellationToken);
+
+        return Ok(items);
+    }
+
     [HttpGet("/api/teacher-spaces/{teacherSpaceId:long}/discounts")]
     public async Task<ActionResult<List<Discount>>> GetDiscounts(
         long teacherSpaceId,

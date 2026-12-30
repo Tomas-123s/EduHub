@@ -15,15 +15,19 @@ public class AccountInvitationService
 
     private readonly AccountService _accountService;
     private readonly SpaceMembershipService _membershipService;
+    private readonly TeacherTeachingProfileService _teachingProfileService;
 
     public AccountInvitationService(
         AccountService accountService,
-        SpaceMembershipService membershipService)
+        SpaceMembershipService membershipService,
+        TeacherTeachingProfileService teachingProfileService)
     {
         ArgumentNullException.ThrowIfNull(accountService);
         ArgumentNullException.ThrowIfNull(membershipService);
+        ArgumentNullException.ThrowIfNull(teachingProfileService);
         _accountService = accountService;
         _membershipService = membershipService;
+        _teachingProfileService = teachingProfileService;
     }
 
     public async Task<(string Token, DateTime ExpiresAtUtc)> CreateTeacherInviteAsync(
@@ -130,6 +134,8 @@ public class AccountInvitationService
         string phone,
         string? email,
         string password,
+        string? subjectName = null,
+        IEnumerable<string>? stages = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -141,6 +147,15 @@ public class AccountInvitationService
         }
 
         AccountInvitation invitation = validated.Value.Invitation;
+
+        List<string> cleanStages = stages?.Distinct(StringComparer.Ordinal).ToList() ?? new List<string>();
+        if (invitation.AccountType == "Teacher")
+        {
+            if (string.IsNullOrWhiteSpace(subjectName) || cleanStages.Count == 0)
+            {
+                throw new ArgumentException("يجب اختيار المادة ومرحلة دراسية واحدة على الأقل عند إنشاء حساب المعلم.");
+            }
+        }
 
         Role? assistantRole = null;
         if (invitation.AccountType == "Assistant")
@@ -165,6 +180,16 @@ public class AccountInvitationService
             invitation.AccountType,
             studentStudyYearId: null,
             cancellationToken);
+
+        if (invitation.AccountType == "Teacher")
+        {
+            await _teachingProfileService.SaveAsync(
+                connectionFactory,
+                account.PersonId,
+                subjectName!,
+                cleanStages,
+                cancellationToken);
+        }
 
         bool marked = await AccountInvitation.MarkUsedAsync(
             connectionFactory,

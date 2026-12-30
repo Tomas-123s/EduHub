@@ -74,10 +74,20 @@ public class TeacherSpaceService
     public async Task<List<TeacherSpaceSummary>> BrowseActiveAsync(
         DatabaseConnectionFactory connectionFactory,
         string? search,
+        string? subject = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
-        return await TeacherSpace.BrowseActiveAsync(connectionFactory, search, cancellationToken);
+        return await TeacherSpace.BrowseActiveAsync(connectionFactory, search, subject, cancellationToken);
+    }
+
+    public async Task<List<TeacherSpaceSummary>> GetJoinedByStudentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long studentPersonId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        return await TeacherSpace.GetJoinedByStudentAsync(connectionFactory, studentPersonId, cancellationToken);
     }
 
     public async Task<TeacherSpaceAdminOverview?> GetAdminOverviewAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)

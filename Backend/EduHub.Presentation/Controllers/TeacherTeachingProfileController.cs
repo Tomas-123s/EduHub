@@ -23,6 +23,7 @@ public class TeacherTeachingProfileController : ControllerBase
     }
 
     [HttpGet("/api/teaching-subjects")]
+    [AllowAnonymous]
     public async Task<ActionResult<List<string>>> GetSubjects([FromQuery] List<string> stages, CancellationToken cancellationToken)
     {
         return Ok(await _service.GetAvailableSubjectsAsync(_connectionFactory, stages, cancellationToken));
@@ -42,6 +43,13 @@ public class TeacherTeachingProfileController : ControllerBase
     {
         UserAccount? account = await UserAccount.GetByPersonIdAsync(_connectionFactory, User.GetPersonId(), cancellationToken: cancellationToken);
         if (account?.AccountType != "Teacher") return Forbid();
+        TeacherTeachingProfile? existing = await _service.GetAsync(_connectionFactory, account.PersonId, cancellationToken);
+        if (existing?.IsConfigured == true)
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new { error = "لا يمكن تعديل المادة والمراحل الدراسية بعد إنشاء الحساب." });
+        }
         await _service.SaveAsync(_connectionFactory, account.PersonId, request.SubjectName, request.Stages, cancellationToken);
         return NoContent();
     }

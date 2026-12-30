@@ -24,6 +24,7 @@ public class AuthController : ControllerBase
     private readonly JwtTokenService _jwtTokenService;
     private readonly JwtSettings _jwtSettings;
     private readonly ApiAccessHelper _accessHelper;
+    private readonly TeacherTeachingProfileService _teachingProfileService;
 
     public AuthController(
         DatabaseConnectionFactory connectionFactory,
@@ -36,7 +37,8 @@ public class AuthController : ControllerBase
         PasswordService passwordService,
         JwtTokenService jwtTokenService,
         IOptions<JwtSettings> jwtOptions,
-        ApiAccessHelper accessHelper)
+        ApiAccessHelper accessHelper,
+        TeacherTeachingProfileService teachingProfileService)
     {
         _connectionFactory = connectionFactory;
         _accountService = accountService;
@@ -49,6 +51,7 @@ public class AuthController : ControllerBase
         _jwtTokenService = jwtTokenService;
         _jwtSettings = jwtOptions.Value;
         _accessHelper = accessHelper;
+        _teachingProfileService = teachingProfileService;
     }
 
     [HttpPost("register")]
@@ -296,6 +299,11 @@ public class AuthController : ControllerBase
     {
         await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
 
+        if (string.IsNullOrWhiteSpace(request.SubjectName) || request.Stages is null || request.Stages.Count == 0)
+        {
+            return BadRequest(new { error = "يجب اختيار المادة ومرحلة دراسية واحدة على الأقل عند إنشاء حساب المعلم." });
+        }
+
         UserAccount account = await _accountService.RegisterAsync(
             _connectionFactory,
             request.FullName,
@@ -304,6 +312,13 @@ public class AuthController : ControllerBase
             request.Password,
             "Teacher",
             studentStudyYearId: null,
+            cancellationToken);
+
+        await _teachingProfileService.SaveAsync(
+            _connectionFactory,
+            account.PersonId,
+            request.SubjectName,
+            request.Stages,
             cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, await ToAccountResponseAsync(account, cancellationToken));

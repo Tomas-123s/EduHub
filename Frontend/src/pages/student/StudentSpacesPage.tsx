@@ -7,15 +7,26 @@ import type { TeacherSpaceSummary } from '../../types/api';
 
 export function StudentSpacesPage() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [subjects, setSubjects] = useState<string[]>([]);
+  const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [spaces, setSpaces] = useState<TeacherSpaceSummary[]>([]);
   const [loadingSpaces, setLoadingSpaces] = useState(true);
   const [error, setError] = useState('');
 
-  const loadSpaces = useCallback(async (query: string) => {
+  useEffect(() => {
+    apiRequest<string[]>('/api/teacher-spaces/subjects')
+      .then(setSubjects)
+      .catch(() => setSubjects([]));
+  }, []);
+
+  const loadSpaces = useCallback(async (query: string, subject: string) => {
     setLoadingSpaces(true);
     setError('');
     try {
-      const qs = query.trim() ? `?search=${encodeURIComponent(query.trim())}` : '';
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('search', query.trim());
+      if (subject.trim()) params.set('subject', subject.trim());
+      const qs = params.toString() ? `?${params.toString()}` : '';
       const list = await apiRequest<TeacherSpaceSummary[]>(`/api/teacher-spaces/browse${qs}`);
       setSpaces(list);
     } catch (err) {
@@ -27,17 +38,17 @@ export function StudentSpacesPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadSpaces(searchQuery);
+      void loadSpaces(searchQuery, selectedSubject);
     }, 220);
     return () => window.clearTimeout(timer);
-  }, [searchQuery, loadSpaces]);
+  }, [searchQuery, selectedSubject, loadSpaces]);
 
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
 
-      {/* Search bar by teacher name or space name */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5">
+      {/* Search bar & subject filter tabs */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <div className="relative">
           <Search className="h-4 w-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -58,7 +69,10 @@ export function StudentSpacesPage() {
                 >
                   <span>
                     <span className="block text-sm font-bold text-slate-800">{space.name}</span>
-                    <span className="mt-0.5 block text-xs text-slate-500">المدرس: {space.teacherName}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">
+                      المدرس: {space.teacherName}
+                      {space.subjectName ? ` • ${space.subjectName}` : ''}
+                    </span>
                   </span>
                   <span className="shrink-0 text-xs text-slate-500">مساحة #{space.teacherSpaceId}</span>
                 </Link>
@@ -66,16 +80,57 @@ export function StudentSpacesPage() {
             </div>
           )}
         </div>
+
+        {/* Subject filter tabs (All + Subjects) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedSubject('')}
+            className={`px-4 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+              selectedSubject === ''
+                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-300'
+            }`}
+          >
+            الكل
+          </button>
+          {subjects.map((subject) => (
+            <button
+              key={subject}
+              type="button"
+              onClick={() => setSelectedSubject(subject)}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                selectedSubject === subject
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-300'
+              }`}
+            >
+              {subject}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Square TeacherSpace Cards */}
       <div className="space-y-3">
-        <h2 className="text-base font-extrabold text-slate-900">مساحات المعلمين</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-slate-900">
+            {selectedSubject ? `مدرسو مادة ${selectedSubject}` : 'جميع مساحات المعلمين'}
+          </h2>
+          {!loadingSpaces && (
+            <span className="text-xs font-bold text-slate-500">
+              {spaces.length} {spaces.length === 1 ? 'مدرس' : 'مدرسين'}
+            </span>
+          )}
+        </div>
+
         {loadingSpaces ? (
           <p className="text-sm text-slate-500 py-8 text-center">جارٍ تحميل مساحات المعلمين...</p>
         ) : spaces.length === 0 ? (
           <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
-            لا توجد مساحات مطابقة للبحث الحالي.
+            {selectedSubject
+              ? `لا يوجد مدرسون مسجلون في مادة ${selectedSubject} حاليًا.`
+              : 'لا توجد مساحات مطابقة للبحث الحالي.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
@@ -102,6 +157,11 @@ export function StudentSpacesPage() {
                       <span className="text-xs font-bold opacity-85">مساحة تعليمية</span>
                     </div>
                   )}
+                  {sp.subjectName && (
+                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white/90 text-blue-700 text-[11px] font-extrabold shadow-sm">
+                      {sp.subjectName}
+                    </span>
+                  )}
                 </div>
 
                 {/* Card footer */}
@@ -118,10 +178,23 @@ export function StudentSpacesPage() {
                     <span>دخول للمساحة</span>
                     <ArrowLeft className="h-3.5 w-3.5 group-hover:-translate-x-0.5 transition-transform" />
                   </div>
-                  <p className="text-xs text-slate-500 line-clamp-2">{sp.description || 'لم يضف المدرس وصفًا لمساحته بعد.'}</p>
+                  <p className="text-xs text-slate-500 line-clamp-2">
+                    {sp.description || 'لم يضف المدرس وصفًا لمساحته بعد.'}
+                  </p>
                   <div className="flex items-center gap-1 text-amber-500">
-                    {[1, 2, 3, 4, 5].map((star) => <Star key={star} className={`h-3.5 w-3.5 ${star <= Math.round(sp.averageRating) ? 'fill-current' : ''}`} />)}
-                    <span className="mr-1 text-xs text-slate-600">{sp.ratingCount ? `${sp.averageRating.toFixed(1)} (${sp.ratingCount})` : 'لا توجد تقييمات بعد'}</span>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`h-3.5 w-3.5 ${
+                          star <= Math.round(sp.averageRating) ? 'fill-current' : ''
+                        }`}
+                      />
+                    ))}
+                    <span className="mr-1 text-xs text-slate-600">
+                      {sp.ratingCount
+                        ? `${sp.averageRating.toFixed(1)} (${sp.ratingCount})`
+                        : 'لا توجد تقييمات بعد'}
+                    </span>
                   </div>
                 </div>
               </Link>

@@ -23,6 +23,9 @@ export function AdminSpacesPage() {
   const [teacherPhone, setTeacherPhone] = useState('');
   const [teacherEmail, setTeacherEmail] = useState('');
   const [teacherPassword, setTeacherPassword] = useState('');
+  const [teacherStages, setTeacherStages] = useState<string[]>([]);
+  const [teacherAvailableSubjects, setTeacherAvailableSubjects] = useState<string[]>([]);
+  const [teacherSubjectName, setTeacherSubjectName] = useState('');
   const [teacherInviteLink, setTeacherInviteLink] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -49,6 +52,30 @@ export function AdminSpacesPage() {
     const timer = window.setTimeout(() => void loadSpaces(spaceSearch), 250);
     return () => window.clearTimeout(timer);
   }, [loadSpaces, spaceSearch]);
+
+  useEffect(() => {
+    if (teacherStages.length === 0) {
+      setTeacherAvailableSubjects([]);
+      setTeacherSubjectName('');
+      return;
+    }
+    const query = teacherStages.map((s) => `stages=${encodeURIComponent(s)}`).join('&');
+    let active = true;
+    void apiRequest<string[]>(`/api/teaching-subjects?${query}`)
+      .then((list) => {
+        if (!active) return;
+        setTeacherAvailableSubjects(list);
+        setTeacherSubjectName((prev) => (list.includes(prev) ? prev : ''));
+      })
+      .catch(() => {
+        if (!active) return;
+        setTeacherAvailableSubjects([]);
+        setTeacherSubjectName('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [teacherStages]);
 
   async function handleSelect(spaceId: number) {
     setSelectedSpaceId(spaceId);
@@ -163,6 +190,10 @@ export function AdminSpacesPage() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    if (teacherStages.length === 0 || !teacherSubjectName.trim()) {
+      setError('يجب اختيار مرحلة دراسية واحدة على الأقل ومادة واحدة.');
+      return;
+    }
     try {
       const created = await apiRequest<{ personId: number; loginPhone: string }>(
         '/api/auth/admin/teachers',
@@ -173,6 +204,8 @@ export function AdminSpacesPage() {
             phone: teacherPhone.trim(),
             email: teacherEmail.trim() ? teacherEmail.trim() : null,
             password: teacherPassword,
+            subjectName: teacherSubjectName.trim(),
+            stages: teacherStages,
           }),
         },
       );
@@ -180,6 +213,9 @@ export function AdminSpacesPage() {
       setTeacherPhone('');
       setTeacherEmail('');
       setTeacherPassword('');
+      setTeacherStages([]);
+      setTeacherAvailableSubjects([]);
+      setTeacherSubjectName('');
       setSuccess(`تم إنشاء حساب المعلم بنجاح (هاتف: ${created.loginPhone} • PersonId: #${created.personId}).`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر إنشاء حساب المعلم.');
@@ -287,9 +323,64 @@ export function AdminSpacesPage() {
             className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
           />
         </div>
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="text-xs font-bold text-slate-700">المراحل التي يدرّسها المعلم (تُحدد عند إنشاء الحساب فقط)</div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { value: 'Primary', label: 'ابتدائي' },
+              { value: 'Preparatory', label: 'إعدادي' },
+              { value: 'Secondary', label: 'ثانوي' },
+            ].map((stage) => {
+              const checked = teacherStages.includes(stage.value);
+              return (
+                <label
+                  key={stage.value}
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-1.5 text-sm font-bold ${
+                    checked
+                      ? 'border-blue-500 bg-blue-50 text-blue-700'
+                      : 'border-slate-300 bg-white text-slate-600'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setTeacherStages((prev) =>
+                        prev.includes(stage.value)
+                          ? prev.filter((item) => item !== stage.value)
+                          : [...prev, stage.value],
+                      )
+                    }
+                  />
+                  {stage.label}
+                </label>
+              );
+            })}
+          </div>
+          <div className="pt-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1">المادة الدراسية</label>
+            <select
+              required
+              disabled={teacherStages.length === 0 || teacherAvailableSubjects.length === 0}
+              value={teacherSubjectName}
+              onChange={(e) => setTeacherSubjectName(e.target.value)}
+              className="w-full sm:w-80 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm disabled:opacity-60"
+            >
+              <option value="">
+                {teacherStages.length === 0 ? 'اختر المرحلة الدراسية أولًا' : 'اختر المادة'}
+              </option>
+              {teacherAvailableSubjects.map((subject) => (
+                <option key={subject} value={subject}>
+                  {subject}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
         <button
           type="submit"
-          className="rounded-xl bg-blue-600 text-white px-5 py-2 text-sm font-bold hover:bg-blue-700 cursor-pointer"
+          disabled={teacherStages.length === 0 || !teacherSubjectName.trim()}
+          className="rounded-xl bg-blue-600 text-white px-5 py-2 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
         >
           إنشاء حساب المعلم
         </button>

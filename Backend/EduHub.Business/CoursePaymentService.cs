@@ -449,6 +449,31 @@ public class CoursePaymentService
             cancellationToken: cancellationToken);
     }
 
+    public async Task<List<TeacherReceiptSummary>> GetReceiptsByTeacherSpaceAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        string? search = null,
+        string? status = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        string? cleanStatus = null;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            cleanStatus = InputValidator.RequireChoice(
+                status,
+                new[] { "Pending", "Accepted", "Rejected" },
+                nameof(status));
+        }
+
+        return await TeacherReceiptSummary.GetByTeacherSpaceAsync(
+            connectionFactory,
+            teacherSpaceId,
+            search,
+            cleanStatus,
+            cancellationToken);
+    }
+
     private static async Task ActivateEnrollmentAsync(
         DatabaseTransaction transaction,
         long courseEnrollmentId,

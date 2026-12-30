@@ -18,4 +18,6 @@ public record AcceptInviteRequest(
     string FullName,
     string Phone,
     string? Email,
-    string Password);
+    string Password,
+    string? SubjectName = null,
+    List<string>? Stages = null);

@@ -153,9 +153,14 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
-
 app.UseCors(CorsPolicyName);
+
+// Local Vite uses the HTTP API URL, so keep development requests on HTTP.
+// Production continues to redirect to HTTPS.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

@@ -6,11 +6,24 @@ import { StatusBadge } from '../../components/StatusBadge';
 import type {
   Assessment,
   AssessmentQuestion,
+  AssessmentQuestionOption,
   Course,
   PagedResult,
   StudentAnswer,
   TeacherSpace,
 } from '../../types/api';
+
+interface DraftOption {
+  text: string;
+  isCorrect: boolean;
+}
+
+const createEmptyDraftOptions = (): DraftOption[] => [
+  { text: '', isCorrect: true },
+  { text: '', isCorrect: false },
+  { text: '', isCorrect: false },
+  { text: '', isCorrect: false },
+];
 
 export function TeacherAssessmentsPage() {
   const [searchParams] = useSearchParams();
@@ -30,6 +43,15 @@ export function TeacherAssessmentsPage() {
   const [qText, setQText] = useState('');
   const [qMarks, setQMarks] = useState('1');
   const [tfCorrect, setTfCorrect] = useState(true);
+  const [draftOptions, setDraftOptions] = useState<DraftOption[]>(createEmptyDraftOptions);
+  const [optionsByQuestion, setOptionsByQuestion] = useState<Record<number, AssessmentQuestionOption[]>>({});
+  const [newOptionTextByQuestion, setNewOptionTextByQuestion] = useState<Record<number, string>>({});
+  const [newOptionCorrectByQuestion, setNewOptionCorrectByQuestion] = useState<Record<number, boolean>>({});
+  const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
+  const [editQText, setEditQText] = useState('');
+  const [editQType, setEditQType] = useState<'MultipleChoice' | 'TrueFalse' | 'Essay'>('MultipleChoice');
+  const [editQMarks, setEditQMarks] = useState('1');
+  const [editTfCorrect, setEditTfCorrect] = useState(true);
 
   const [attemptIdToGrade, setAttemptIdToGrade] = useState('');
   const [answers, setAnswers] = useState<StudentAnswer[]>([]);
@@ -106,8 +128,24 @@ export function TeacherAssessmentsPage() {
     try {
       const q = await apiRequest<AssessmentQuestion[]>(`/api/assessments/${id}/questions`);
       setQuestions(q);
+      const map: Record<number, AssessmentQuestionOption[]> = {};
+      await Promise.all(
+        q
+          .filter((item) => item.questionType === 'MultipleChoice')
+          .map(async (item) => {
+            try {
+              map[item.assessmentQuestionId] = await apiRequest<AssessmentQuestionOption[]>(
+                `/api/assessments/questions/${item.assessmentQuestionId}/options`,
+              );
+            } catch {
+              map[item.assessmentQuestionId] = [];
+            }
+          }),
+      );
+      setOptionsByQuestion(map);
     } catch {
       setQuestions([]);
+      setOptionsByQuestion({});
     }
   }
 
@@ -142,22 +180,195 @@ export function TeacherAssessmentsPage() {
     if (!selectedAssessmentId) return;
     setError('');
     setSuccess('');
+
+    const filledDraftOptions = draftOptions
+      .map((opt) => ({ text: opt.text.trim(), isCorrect: opt.isCorrect }))
+      .filter((opt) => opt.text.length > 0);
+
+    if (qType === 'MultipleChoice') {
+      if (filledDraftOptions.length < 2) {
+        setError('يجب إضافة اختيارين على الأقل لسؤال الاختيار من متعدد.');
+        return;
+      }
+      if (!filledDraftOptions.some((opt) => opt.isCorrect)) {
+        setError('يجب تحديد الإجابة الصحيحة من بين الاختيارات.');
+        return;
+      }
+    }
+
     try {
-      await apiRequest(`/api/assessments/${selectedAssessmentId}/questions`, {
-        method: 'POST',
-        body: JSON.stringify({
-          questionType: qType,
-          questionText: qText.trim(),
-          sortOrder: questions.length + 1,
-          maximumMarks: Number(qMarks),
-          trueFalseCorrectAnswer: qType === 'TrueFalse' ? tfCorrect : null,
-        }),
-      });
+      const nextSortOrder =
+        questions.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1;
+      const created = await apiRequest<{ assessmentQuestionId: number }>(
+        `/api/assessments/${selectedAssessmentId}/questions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            questionType: qType,
+            questionText: qText.trim(),
+            sortOrder: nextSortOrder,
+            maximumMarks: Number(qMarks),
+            trueFalseCorrectAnswer: qType === 'TrueFalse' ? tfCorrect : null,
+          }),
+        },
+      );
+
+      if (qType === 'MultipleChoice') {
+        for (let i = 0; i < filledDraftOptions.length; i += 1) {
+          const opt = filledDraftOptions[i];
+          await apiRequest(`/api/assessments/questions/${created.assessmentQuestionId}/options`, {
+            method: 'POST',
+            body: JSON.stringify({
+              optionText: opt.text,
+              sortOrder: i + 1,
+              isCorrect: opt.isCorrect,
+            }),
+          });
+        }
+        setDraftOptions(createEmptyDraftOptions());
+      }
+
       setQText('');
-      setSuccess('تم إضافة السؤال.');
+      setSuccess(qType === 'MultipleChoice' ? 'تم إضافة السؤال والاختيارات بنجاح.' : 'تم إضافة السؤال.');
       await handleSelectAssessment(selectedAssessmentId);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر إضافة السؤال.');
+    }
+  }
+
+  async function refreshQuestionOptions(questionId: number) {
+    try {
+      const list = await apiRequest<AssessmentQuestionOption[]>(
+        `/api/assessments/questions/${questionId}/options`,
+      );
+      setOptionsByQuestion((prev) => ({ ...prev, [questionId]: list }));
+    } catch {
+      setOptionsByQuestion((prev) => ({ ...prev, [questionId]: [] }));
+    }
+  }
+
+  async function handleAddOptionToQuestion(questionId: number) {
+    const optionText = (newOptionTextByQuestion[questionId] ?? '').trim();
+    if (!optionText) {
+      setError('اكتب نص الاختيار أولًا.');
+      return;
+    }
+    setError('');
+    setSuccess('');
+    const existing = optionsByQuestion[questionId] ?? [];
+    const nextSortOrder =
+      existing.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1;
+    const wantCorrect = Boolean(newOptionCorrectByQuestion[questionId]);
+    const hasExistingCorrect = existing.some((item) => item.isCorrect);
+
+    try {
+      const created = await apiRequest<{ assessmentQuestionOptionId: number }>(
+        `/api/assessments/questions/${questionId}/options`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            optionText,
+            sortOrder: nextSortOrder,
+            isCorrect: wantCorrect && !hasExistingCorrect,
+          }),
+        },
+      );
+      if (wantCorrect && hasExistingCorrect) {
+        await apiRequest(
+          `/api/assessments/questions/${questionId}/correct-option/${created.assessmentQuestionOptionId}`,
+          { method: 'POST' },
+        );
+      }
+      setNewOptionTextByQuestion((prev) => ({ ...prev, [questionId]: '' }));
+      setNewOptionCorrectByQuestion((prev) => ({ ...prev, [questionId]: false }));
+      setSuccess('تم إضافة الاختيار.');
+      await refreshQuestionOptions(questionId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إضافة الاختيار.');
+    }
+  }
+
+  async function handleSetCorrectOption(questionId: number, optionId: number) {
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/assessments/questions/${questionId}/correct-option/${optionId}`, {
+        method: 'POST',
+      });
+      setSuccess('تم تحديد الإجابة الصحيحة.');
+      await refreshQuestionOptions(questionId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تحديد الإجابة الصحيحة.');
+    }
+  }
+
+  async function handleDeleteOption(questionId: number, optionId: number) {
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/assessments/options/${optionId}`, { method: 'DELETE' });
+      setSuccess('تم حذف الاختيار.');
+      await refreshQuestionOptions(questionId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حذف الاختيار.');
+    }
+  }
+
+  function startEditQuestion(q: AssessmentQuestion) {
+    setEditingQuestionId(q.assessmentQuestionId);
+    setEditQText(q.questionText);
+    setEditQType(q.questionType);
+    setEditQMarks(String(q.maximumMarks));
+    setEditTfCorrect(q.trueFalseCorrectAnswer ?? true);
+  }
+
+  function cancelEditQuestion() {
+    setEditingQuestionId(null);
+  }
+
+  async function handleUpdateQuestion(q: AssessmentQuestion) {
+    if (!selectedAssessmentId) return;
+    if (!editQText.trim()) {
+      setError('نص السؤال مطلوب.');
+      return;
+    }
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/assessments/questions/${q.assessmentQuestionId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          questionType: editQType,
+          questionText: editQText.trim(),
+          sortOrder: q.sortOrder,
+          maximumMarks: Number(editQMarks),
+          trueFalseCorrectAnswer: editQType === 'TrueFalse' ? editTfCorrect : null,
+        }),
+      });
+      setEditingQuestionId(null);
+      setSuccess('تم تعديل السؤال بنجاح.');
+      await handleSelectAssessment(selectedAssessmentId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تعديل السؤال.');
+    }
+  }
+
+  async function handleDeleteQuestion(q: AssessmentQuestion) {
+    if (!selectedAssessmentId) return;
+    if (!window.confirm('هل أنت متأكد من حذف هذا السؤال؟')) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/assessments/questions/${q.assessmentQuestionId}`, {
+        method: 'DELETE',
+      });
+      if (editingQuestionId === q.assessmentQuestionId) {
+        setEditingQuestionId(null);
+      }
+      setSuccess('تم حذف السؤال بنجاح.');
+      await handleSelectAssessment(selectedAssessmentId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حذف السؤال.');
     }
   }
 
@@ -355,6 +566,72 @@ export function TeacherAssessmentsPage() {
                 <option value="false">الإجابة الصحيحة: خطأ</option>
               </select>
             )}
+            {qType === 'MultipleChoice' && (
+              <div className="sm:col-span-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-700">
+                    اختيارات السؤال (حدد الإجابة الصحيحة)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftOptions((prev) => [...prev, { text: '', isCorrect: false }])
+                    }
+                    className="rounded-lg bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-300 cursor-pointer"
+                  >
+                    + إضافة اختيار
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {draftOptions.map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="correct-draft-option"
+                        checked={opt.isCorrect}
+                        onChange={() =>
+                          setDraftOptions((prev) =>
+                            prev.map((item, i) => ({ ...item, isCorrect: i === idx })),
+                          )
+                        }
+                        title="إجابة صحيحة"
+                        className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={opt.text}
+                        onChange={(e) =>
+                          setDraftOptions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, text: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder={`الاختيار ${idx + 1}`}
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-blue-600"
+                      />
+                      {draftOptions.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftOptions((prev) => {
+                              const next = prev.filter((_, i) => i !== idx);
+                              if (!next.some((item) => item.isCorrect) && next.length > 0) {
+                                next[0] = { ...next[0], isCorrect: true };
+                              }
+                              return next;
+                            })
+                          }
+                          className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          حذف
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <button
               type="submit"
               className="rounded-xl bg-teal-600 text-white px-4 py-2 text-sm font-bold hover:bg-teal-700 cursor-pointer"
@@ -363,20 +640,212 @@ export function TeacherAssessmentsPage() {
             </button>
           </form>
 
-          <div className="space-y-2">
-            {questions.map((q) => (
-              <div
-                key={q.assessmentQuestionId}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm flex justify-between gap-3"
-              >
-                <span className="font-bold text-slate-800">
-                  {q.sortOrder}. {q.questionText}
-                </span>
-                <span className="text-xs text-slate-500 shrink-0">
-                  {q.questionType} • {q.maximumMarks} درجة
-                </span>
-              </div>
-            ))}
+          <div className="space-y-3">
+            {questions.map((q) => {
+              const qOptions = optionsByQuestion[q.assessmentQuestionId] ?? [];
+              return (
+                <div
+                  key={q.assessmentQuestionId}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm space-y-3"
+                >
+                  {editingQuestionId === q.assessmentQuestionId ? (
+                    <div className="space-y-3 rounded-lg border border-blue-200 bg-white p-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                        <input
+                          type="text"
+                          value={editQText}
+                          onChange={(e) => setEditQText(e.target.value)}
+                          placeholder="نص السؤال"
+                          className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-blue-600"
+                        />
+                        <select
+                          value={editQType}
+                          onChange={(e) =>
+                            setEditQType(
+                              e.target.value as 'MultipleChoice' | 'TrueFalse' | 'Essay',
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="MultipleChoice">اختيار من متعدد</option>
+                          <option value="TrueFalse">صح / خطأ</option>
+                          <option value="Essay">مقالي</option>
+                        </select>
+                        <input
+                          type="number"
+                          min="0.5"
+                          step="0.5"
+                          value={editQMarks}
+                          onChange={(e) => setEditQMarks(e.target.value)}
+                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                          title="الدرجة"
+                        />
+                      </div>
+                      {editQType === 'TrueFalse' && (
+                        <select
+                          value={editTfCorrect ? 'true' : 'false'}
+                          onChange={(e) => setEditTfCorrect(e.target.value === 'true')}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        >
+                          <option value="true">الإجابة الصحيحة: صح</option>
+                          <option value="false">الإجابة الصحيحة: خطأ</option>
+                        </select>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleUpdateQuestion(q)}
+                          className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700 cursor-pointer"
+                        >
+                          حفظ التعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cancelEditQuestion}
+                          className="rounded-lg bg-slate-200 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-300 cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-800">
+                          {q.sortOrder}. {q.questionText}
+                        </span>
+                        {q.questionType === 'TrueFalse' && q.trueFalseCorrectAnswer !== null && (
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              q.trueFalseCorrectAnswer
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            الإجابة الصحيحة: {q.trueFalseCorrectAnswer ? 'صح' : 'خطأ'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="text-xs text-slate-500">
+                          {q.questionType} • {q.maximumMarks} درجة
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => startEditQuestion(q)}
+                          className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteQuestion(q)}
+                          className="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          حذف السؤال
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {q.questionType === 'MultipleChoice' && (
+                    <div className="space-y-2 border-t border-slate-200 pt-3">
+                      {qOptions.length === 0 ? (
+                        <p className="text-xs text-amber-700 font-semibold">
+                          لا توجد اختيارات مضافة لهذا السؤال بعد. أضف اختيارات من النموذج بالأسفل ليتمكن الطالب من الإجابة.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {qOptions.map((opt) => (
+                            <div
+                              key={opt.assessmentQuestionOptionId}
+                              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs ${
+                                opt.isCorrect
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                  : 'border-slate-200 bg-white text-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 font-semibold">
+                                <span>{opt.optionText}</span>
+                                {opt.isCorrect && (
+                                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                    إجابة صحيحة
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {!opt.isCorrect && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleSetCorrectOption(
+                                        q.assessmentQuestionId,
+                                        opt.assessmentQuestionOptionId,
+                                      )
+                                    }
+                                    className="rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                  >
+                                    تحديد كصحيحة
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleDeleteOption(
+                                      q.assessmentQuestionId,
+                                      opt.assessmentQuestionOptionId,
+                                    )
+                                  }
+                                  className="rounded-lg bg-rose-50 px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                >
+                                  حذف
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={newOptionTextByQuestion[q.assessmentQuestionId] ?? ''}
+                          onChange={(e) =>
+                            setNewOptionTextByQuestion((prev) => ({
+                              ...prev,
+                              [q.assessmentQuestionId]: e.target.value,
+                            }))
+                          }
+                          placeholder="أضف اختيارًا جديدًا لهذا السؤال..."
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-blue-600"
+                        />
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer px-1">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(newOptionCorrectByQuestion[q.assessmentQuestionId])}
+                            onChange={(e) =>
+                              setNewOptionCorrectByQuestion((prev) => ({
+                                ...prev,
+                                [q.assessmentQuestionId]: e.target.checked,
+                              }))
+                            }
+                            className="accent-emerald-600"
+                          />
+                          إجابة صحيحة
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void handleAddOptionToQuestion(q.assessmentQuestionId)}
+                          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 cursor-pointer"
+                        >
+                          إضافة اختيار
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

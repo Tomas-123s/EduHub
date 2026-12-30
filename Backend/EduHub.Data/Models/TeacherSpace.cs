@@ -367,6 +367,7 @@ public class TeacherSpace
     public static async Task<List<TeacherSpaceSummary>> BrowseActiveAsync(
         DatabaseConnectionFactory connectionFactory,
         string? search,
+        string? subject = null,
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
@@ -374,9 +375,11 @@ public class TeacherSpace
                    ts.Description,
                    CASE WHEN ts.TeacherImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasTeacherImage,
                    COALESCE(rating.AverageRating, CAST(0 AS DECIMAL(3,2))) AS AverageRating,
-                   COALESCE(rating.RatingCount, 0) AS RatingCount
+                   COALESCE(rating.RatingCount, 0) AS RatingCount,
+                   tp.SubjectName
             FROM dbo.TeacherSpaces ts
             INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
+            LEFT JOIN dbo.TeacherProfiles tp ON tp.PersonId = ts.OwnerPersonId
             OUTER APPLY
             (
                 SELECT CAST(AVG(CAST(r.Rating AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS AverageRating,
@@ -388,14 +391,17 @@ public class TeacherSpace
               AND (@Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%' OR p.FullName LIKE N'%' + @Search + N'%'
                    OR TRY_CONVERT(BIGINT, @Search) = ts.TeacherSpaceId
                    OR TRY_CONVERT(BIGINT, @Search) = ts.OwnerPersonId)
+              AND (@Subject IS NULL OR tp.SubjectName = @Subject)
             ORDER BY ts.Name, ts.TeacherSpaceId;";
 
         string? cleanSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        string? cleanSubject = string.IsNullOrWhiteSpace(subject) ? null : subject.Trim();
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
         await using SqlCommand command = new SqlCommand(sql, connection);
         AddParameter(command, "@Search", SqlDbType.NVarChar, cleanSearch, 200);
+        AddParameter(command, "@Subject", SqlDbType.NVarChar, cleanSubject, 100);
 
         List<TeacherSpaceSummary> items = new List<TeacherSpaceSummary>();
         await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -412,6 +418,62 @@ public class TeacherSpace
                 HasTeacherImage = reader.GetBoolean(6),
                 AverageRating = reader.GetDecimal(7),
                 RatingCount = reader.GetInt32(8),
+                SubjectName = reader.IsDBNull(9) ? null : reader.GetString(9),
+            });
+        }
+
+        return items;
+    }
+
+    public static async Task<List<TeacherSpaceSummary>> GetJoinedByStudentAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long studentPersonId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT ts.TeacherSpaceId, ts.Name, ts.OwnerPersonId, p.FullName AS TeacherName, ts.Status,
+                   ts.Description,
+                   CASE WHEN ts.TeacherImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasTeacherImage,
+                   COALESCE(rating.AverageRating, CAST(0 AS DECIMAL(3,2))) AS AverageRating,
+                   COALESCE(rating.RatingCount, 0) AS RatingCount,
+                   tp.SubjectName
+            FROM dbo.SpaceMembers sm
+            INNER JOIN dbo.TeacherSpaces ts ON ts.TeacherSpaceId = sm.TeacherSpaceId
+            INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
+            LEFT JOIN dbo.TeacherProfiles tp ON tp.PersonId = ts.OwnerPersonId
+            OUTER APPLY
+            (
+                SELECT CAST(AVG(CAST(r.Rating AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS AverageRating,
+                       COUNT(*) AS RatingCount
+                FROM dbo.TeacherSpaceRatings r
+                WHERE r.TeacherSpaceId = ts.TeacherSpaceId
+            ) rating
+            WHERE sm.PersonId = @StudentPersonId
+              AND sm.Status = N'Active'
+              AND ts.Status = N'Active'
+            ORDER BY ts.Name, ts.TeacherSpaceId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@StudentPersonId", SqlDbType.BigInt, studentPersonId);
+
+        List<TeacherSpaceSummary> items = new List<TeacherSpaceSummary>();
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(new TeacherSpaceSummary
+            {
+                TeacherSpaceId = reader.GetInt64(0),
+                Name = reader.GetString(1),
+                TeacherPersonId = reader.GetInt64(2),
+                TeacherName = reader.GetString(3),
+                Status = reader.GetString(4),
+                Description = reader.IsDBNull(5) ? null : reader.GetString(5),
+                HasTeacherImage = reader.GetBoolean(6),
+                AverageRating = reader.GetDecimal(7),
+                RatingCount = reader.GetInt32(8),
+                SubjectName = reader.IsDBNull(9) ? null : reader.GetString(9),
             });
         }
 
@@ -541,6 +603,8 @@ public class TeacherSpaceSummary
     public string Name { get; set; } = string.Empty;
 
     public string TeacherName { get; set; } = string.Empty;
+
+    public string? SubjectName { get; set; }
 
     public string? Description { get; set; }
 

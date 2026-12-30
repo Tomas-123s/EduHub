@@ -112,6 +112,8 @@ public class InvitesController : ControllerBase
             request.Phone,
             request.Email,
             request.Password,
+            request.SubjectName,
+            request.Stages,
             cancellationToken);
 
         List<Role> globalRoles = await _roleManagementService.GetGlobalRolesForAccountAsync(

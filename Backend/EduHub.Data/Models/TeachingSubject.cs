@@ -38,4 +38,23 @@ public static class TeachingSubject
         while (await reader.ReadAsync(cancellationToken)) subjects.Add(reader.GetString(0));
         return subjects;
     }
+
+    public static async Task<List<string>> GetAllActiveAsync(
+        DatabaseConnectionFactory connectionFactory,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT DISTINCT SubjectName
+            FROM dbo.TeachingSubjects
+            WHERE IsActive = 1
+            ORDER BY SubjectName;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<string> subjects = new List<string>();
+        while (await reader.ReadAsync(cancellationToken)) subjects.Add(reader.GetString(0));
+        return subjects;
+    }
 }

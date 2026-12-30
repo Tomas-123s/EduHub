@@ -12,7 +12,9 @@ public record CreateTeacherAccountRequest(
     string FullName,
     string Phone,
     string? Email,
-    string Password);
+    string Password,
+    string? SubjectName = null,
+    List<string>? Stages = null);
 
 public record LoginRequest(string Phone, string Password);
 

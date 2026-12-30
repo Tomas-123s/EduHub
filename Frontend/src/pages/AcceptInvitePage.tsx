@@ -6,13 +6,19 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { AlertBanner } from '../components/AlertBanner';
 import { apiRequest, ApiError } from '../api/client';
 import { getDefaultRouteForSession, useAuth } from '../context/AuthContext';
-import type { AuthResponse } from '../types/api';
+import type { AuthResponse, TeacherTeachingProfile } from '../types/api';
 
 interface InviteInfo {
   accountType: 'Teacher' | 'Assistant';
   teacherSpaceName: string | null;
   expiresAtUtc: string;
 }
+
+const stageChoices: { value: TeacherTeachingProfile['stages'][number]; label: string }[] = [
+  { value: 'Primary', label: 'ابتدائي' },
+  { value: 'Preparatory', label: 'إعدادي' },
+  { value: 'Secondary', label: 'ثانوي' },
+];
 
 export function AcceptInvitePage() {
   const { token } = useParams<{ token: string }>();
@@ -27,6 +33,9 @@ export function AcceptInvitePage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [stages, setStages] = useState<TeacherTeachingProfile['stages']>([]);
+  const [availableSubjects, setAvailableSubjects] = useState<string[]>([]);
+  const [subjectName, setSubjectName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -60,10 +69,32 @@ export function AcceptInvitePage() {
     };
   }, [token]);
 
+  useEffect(() => {
+    if (inviteInfo?.accountType !== 'Teacher' || stages.length === 0) {
+      setAvailableSubjects([]);
+      setSubjectName('');
+      return;
+    }
+    const query = new URLSearchParams();
+    stages.forEach((stage) => query.append('stages', stage));
+    apiRequest<string[]>(`/api/teaching-subjects?${query.toString()}`, { skipAuth: true })
+      .then((subjects) => {
+        setAvailableSubjects(subjects);
+        setSubjectName((current) => (subjects.includes(current) ? current : ''));
+      })
+      .catch(() => setAvailableSubjects([]));
+  }, [inviteInfo?.accountType, stages.join('|')]);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!token) return;
+    if (!token || !inviteInfo) return;
     setError('');
+
+    if (inviteInfo.accountType === 'Teacher' && (stages.length === 0 || !subjectName.trim())) {
+      setError('يجب اختيار المادة ومرحلة دراسية واحدة على الأقل.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const auth = await apiRequest<AuthResponse>('/api/invites/accept', {
@@ -76,6 +107,8 @@ export function AcceptInvitePage() {
           phone: phone.trim(),
           email: email.trim() ? email.trim() : null,
           password,
+          subjectName: inviteInfo.accountType === 'Teacher' ? subjectName.trim() : null,
+          stages: inviteInfo.accountType === 'Teacher' ? stages : null,
         }),
       });
       applySession(auth);
@@ -194,9 +227,76 @@ export function AcceptInvitePage() {
                   />
                 </div>
 
+                {inviteInfo.accountType === 'Teacher' && (
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <p className="text-xs font-semibold text-slate-600">
+                      تُحدد المادة والمراحل الدراسية أثناء إنشاء الحساب فقط ولا يمكن تعديلها لاحقًا.
+                    </p>
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-bold text-slate-700">
+                        المراحل التي تدرّسها
+                      </legend>
+                      <div className="flex flex-wrap gap-2">
+                        {stageChoices.map((choice) => {
+                          const checked = stages.includes(choice.value);
+                          return (
+                            <label
+                              key={choice.value}
+                              className={`cursor-pointer rounded-xl border px-3.5 py-1.5 text-xs font-bold ${
+                                checked
+                                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                                  : 'border-slate-200 bg-white text-slate-600'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="ml-1.5 accent-blue-600"
+                                checked={checked}
+                                onChange={() =>
+                                  setStages((current) =>
+                                    checked
+                                      ? current.filter((item) => item !== choice.value)
+                                      : [...current, choice.value],
+                                  )
+                                }
+                              />
+                              {choice.label}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                    <div>
+                      <label className="block text-sm font-bold text-slate-700 mb-1.5">
+                        المادة (اختيار واحد)
+                      </label>
+                      <select
+                        required
+                        value={subjectName}
+                        onChange={(e) => setSubjectName(e.target.value)}
+                        disabled={availableSubjects.length === 0}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600 disabled:bg-slate-100"
+                      >
+                        <option value="">
+                          {stages.length === 0 ? 'اختر مرحلة دراسية أولًا' : 'اختر المادة'}
+                        </option>
+                        {availableSubjects.map((subject) => (
+                          <option key={subject} value={subject}>
+                            {subject}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={
+                    submitting ||
+                    (inviteInfo.accountType === 'Teacher' &&
+                      (stages.length === 0 || !subjectName.trim()))
+                  }
                   className="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 text-white py-3 text-sm font-extrabold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
