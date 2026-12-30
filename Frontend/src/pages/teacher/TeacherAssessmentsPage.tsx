@@ -8,6 +8,8 @@ import type {
   AssessmentQuestion,
   AssessmentQuestionOption,
   Course,
+  CourseSection,
+  Lesson,
   PagedResult,
   StudentAnswer,
   TeacherSpace,
@@ -38,6 +40,10 @@ export function TeacherAssessmentsPage() {
   const [title, setTitle] = useState('');
   const [assessmentType, setAssessmentType] = useState<'Exam' | 'Assignment'>('Exam');
   const [timeLimitMinutes, setTimeLimitMinutes] = useState('');
+  const [courseSections, setCourseSections] = useState<CourseSection[]>([]);
+  const [lessonsBySection, setLessonsBySection] = useState<Record<number, Lesson[]>>({});
+  const [placementSectionId, setPlacementSectionId] = useState(searchParams.get('sectionId') ?? '');
+  const [placementLessonId, setPlacementLessonId] = useState(searchParams.get('lessonId') ?? '');
 
   const [qType, setQType] = useState<'MultipleChoice' | 'TrueFalse' | 'Essay'>('MultipleChoice');
   const [qText, setQText] = useState('');
@@ -88,12 +94,54 @@ export function TeacherAssessmentsPage() {
     setAssessments(page.items);
   }, []);
 
+  const loadCourseStructure = useCallback(async (cid: number) => {
+    try {
+      const secs = await apiRequest<CourseSection[]>(`/api/courses/${cid}/sections`);
+      setCourseSections(secs);
+      const entries = await Promise.all(
+        secs.map(async (s) => {
+          const lessons = await apiRequest<Lesson[]>(`/api/courses/sections/${s.courseSectionId}/lessons`);
+          return [s.courseSectionId, lessons] as const;
+        }),
+      );
+      const map: Record<number, Lesson[]> = {};
+      for (const [secId, lessons] of entries) {
+        map[secId] = lessons;
+      }
+      setLessonsBySection(map);
+    } catch {
+      setCourseSections([]);
+      setLessonsBySection({});
+    }
+  }, []);
+
   useEffect(() => {
     const cid = Number(courseId);
     if (cid > 0) {
       loadAssessments(cid).catch(() => setAssessments([]));
+      void loadCourseStructure(cid);
+    } else {
+      setCourseSections([]);
+      setLessonsBySection({});
     }
-  }, [courseId, loadAssessments]);
+  }, [courseId, loadAssessments, loadCourseStructure]);
+
+  function getPlacementLabel(a: Assessment): string {
+    if (a.lessonId) {
+      for (const sec of courseSections) {
+        const lesson = (lessonsBySection[sec.courseSectionId] ?? []).find(
+          (l) => l.lessonId === a.lessonId,
+        );
+        if (lesson) return `تحت الدرس: ${lesson.title} (${sec.title})`;
+      }
+      return `تحت الدرس #${a.lessonId}`;
+    }
+    if (a.courseSectionId) {
+      const sec = courseSections.find((s) => s.courseSectionId === a.courseSectionId);
+      return sec ? `تحت القسم: ${sec.title}` : `تحت القسم #${a.courseSectionId}`;
+    }
+    return 'عام على الكورس كله';
+  }
 
   async function handleCreateAssessment(e: FormEvent) {
     e.preventDefault();
@@ -112,10 +160,14 @@ export function TeacherAssessmentsPage() {
           randomizeOptions: false,
           availableAt: null,
           closedAt: null,
+          courseSectionId: placementSectionId ? Number(placementSectionId) : null,
+          lessonId: placementLessonId ? Number(placementLessonId) : null,
         }),
       });
       setTitle('');
       setTimeLimitMinutes('');
+      setPlacementSectionId('');
+      setPlacementLessonId('');
       setSuccess('تم إنشاء التقييم بنجاح.');
       await loadAssessments(Number(courseId));
     } catch (err) {
@@ -476,6 +528,37 @@ export function TeacherAssessmentsPage() {
             >
               إنشاء
             </button>
+            <select
+              value={placementSectionId}
+              onChange={(e) => {
+                setPlacementSectionId(e.target.value);
+                setPlacementLessonId('');
+              }}
+              className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">المكان: عام على الكورس كله</option>
+              {courseSections.map((sec) => (
+                <option key={sec.courseSectionId} value={String(sec.courseSectionId)}>
+                  القسم: {sec.sortOrder}. {sec.title}
+                </option>
+              ))}
+            </select>
+            <select
+              value={placementLessonId}
+              disabled={!placementSectionId}
+              onChange={(e) => setPlacementLessonId(e.target.value)}
+              className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-60"
+            >
+              <option value="">
+                {placementSectionId ? 'على مستوى القسم كله (أو اختر درسًا)' : 'اختر القسم أولًا لتحديد درس'}
+              </option>
+              {placementSectionId &&
+                (lessonsBySection[Number(placementSectionId)] ?? []).map((lesson) => (
+                  <option key={lesson.lessonId} value={String(lesson.lessonId)}>
+                    تحت الدرس: {lesson.sortOrder}. {lesson.title}
+                  </option>
+                ))}
+            </select>
           </form>
         )}
       </div>
@@ -494,6 +577,9 @@ export function TeacherAssessmentsPage() {
             </div>
             <div className="text-xs text-slate-500">
               النوع: {a.assessmentType} • #{a.assessmentId}
+            </div>
+            <div className="inline-block rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+              {getPlacementLabel(a)}
             </div>
             <div className="flex flex-wrap gap-2">
               <button

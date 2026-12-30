@@ -9,7 +9,9 @@ public record CreateAssessmentRequest(
     bool RandomizeQuestions = false,
     bool RandomizeOptions = false,
     DateTime? AvailableAt = null,
-    DateTime? ClosedAt = null);
+    DateTime? ClosedAt = null,
+    long? CourseSectionId = null,
+    long? LessonId = null);
 
 public record UpdateAssessmentRequest(
     string Title,
@@ -19,7 +21,9 @@ public record UpdateAssessmentRequest(
     bool RandomizeQuestions = false,
     bool RandomizeOptions = false,
     DateTime? AvailableAt = null,
-    DateTime? ClosedAt = null);
+    DateTime? ClosedAt = null,
+    long? CourseSectionId = null,
+    long? LessonId = null);
 
 public record QuestionRequest(
     string QuestionType,

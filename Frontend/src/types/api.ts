@@ -269,6 +269,8 @@ export interface TeacherReceiptSummary extends ReceiptMetadataResponse {
 export interface Assessment {
   assessmentId: number;
   courseId: number;
+  courseSectionId: number | null;
+  lessonId: number | null;
   title: string;
   description: string | null;
   assessmentType: 'Exam' | 'Assignment';

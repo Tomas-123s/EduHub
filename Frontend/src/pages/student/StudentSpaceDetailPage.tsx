@@ -388,55 +388,105 @@ export function StudentSpaceDetailPage() {
             ) : sections.length === 0 ? (
               <p className="text-sm text-slate-500">لا توجد أقسام منشورة بعد.</p>
             ) : (
-              sections.map((s) => (
-                <div key={s.courseSectionId} className="rounded-xl border border-slate-200 p-4 space-y-2">
-                  <div className="font-extrabold text-sm text-slate-900">
-                    {s.sortOrder}. {s.title}
+              sections.map((s) => {
+                const sectionAssessments = assessments.filter(
+                  (a) => a.courseSectionId === s.courseSectionId && !a.lessonId,
+                );
+                return (
+                  <div key={s.courseSectionId} className="rounded-xl border border-slate-200 p-4 space-y-2.5">
+                    <div className="font-extrabold text-sm text-slate-900">
+                      {s.sortOrder}. {s.title}
+                    </div>
+                    {(lessonsBySection[s.courseSectionId] ?? []).length === 0 ? (
+                      <p className="text-xs text-slate-500">لا توجد دروس منشورة في هذا القسم.</p>
+                    ) : (
+                      <ul className="space-y-2 text-xs text-slate-700">
+                        {(lessonsBySection[s.courseSectionId] ?? []).map((l) => {
+                          const lessonAssessments = assessments.filter(
+                            (a) => a.lessonId === l.lessonId,
+                          );
+                          return (
+                            <li key={l.lessonId} className="rounded-lg bg-slate-50 p-2.5 space-y-1.5">
+                              <div className="font-bold text-slate-800">
+                                {l.sortOrder}. {l.title}
+                              </div>
+                              {lessonAssessments.map((a) => (
+                                <div
+                                  key={a.assessmentId}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-1.5"
+                                >
+                                  <span className="font-bold text-indigo-900">
+                                    {a.title} ({a.assessmentType === 'Exam' ? 'امتحان' : 'واجب'})
+                                  </span>
+                                  <Link
+                                    to={`/student/assessments/${a.assessmentId}`}
+                                    className="px-3 py-1 rounded-md bg-indigo-600 text-white text-[11px] font-bold hover:bg-indigo-700"
+                                  >
+                                    ابدأ
+                                  </Link>
+                                </div>
+                              ))}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {sectionAssessments.map((a) => (
+                      <div
+                        key={a.assessmentId}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs"
+                      >
+                        <span className="font-bold text-indigo-900">
+                          {a.title} ({a.assessmentType === 'Exam' ? 'امتحان على القسم' : 'واجب على القسم'})
+                        </span>
+                        <Link
+                          to={`/student/assessments/${a.assessmentId}`}
+                          className="px-3 py-1 rounded-md bg-indigo-600 text-white text-[11px] font-bold hover:bg-indigo-700"
+                        >
+                          ابدأ
+                        </Link>
+                      </div>
+                    ))}
                   </div>
-                  {(lessonsBySection[s.courseSectionId] ?? []).length === 0 ? (
-                    <p className="text-xs text-slate-500">لا توجد دروس منشورة في هذا القسم.</p>
-                  ) : (
-                    <ul className="space-y-1 text-xs text-slate-600 pr-4 list-disc">
-                      {(lessonsBySection[s.courseSectionId] ?? []).map((l) => (
-                        <li key={l.lessonId}>{l.title}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <ClipboardCheck className="h-5 w-5 text-indigo-600" />
-              الامتحانات والواجبات المتاحة
+              الامتحانات والواجبات العامة على الكورس
             </h3>
             {contentLoading ? (
               <div className="flex items-center justify-center gap-2 py-6 text-slate-500 text-sm">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 جارٍ تحميل الامتحانات...
               </div>
-            ) : assessments.length === 0 ? (
-              <p className="text-sm text-slate-500">لا توجد امتحانات منشورة حاليًا.</p>
+            ) : assessments.filter((a) => !a.courseSectionId && !a.lessonId).length === 0 ? (
+              <p className="text-sm text-slate-500">لا توجد امتحانات عامة منشورة حاليًا.</p>
             ) : (
-              assessments.map((a) => (
-                <div
-                  key={a.assessmentId}
-                  className="rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="font-extrabold text-sm text-slate-900">{a.title}</div>
-                    <div className="text-xs text-slate-500">{a.assessmentType}</div>
-                  </div>
-                  <Link
-                    to={`/student/assessments/${a.assessmentId}`}
-                    className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700"
+              assessments
+                .filter((a) => !a.courseSectionId && !a.lessonId)
+                .map((a) => (
+                  <div
+                    key={a.assessmentId}
+                    className="rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3"
                   >
-                    ابدأ
-                  </Link>
-                </div>
-              ))
+                    <div>
+                      <div className="font-extrabold text-sm text-slate-900">{a.title}</div>
+                      <div className="text-xs text-slate-500">
+                        {a.assessmentType === 'Exam' ? 'امتحان' : 'واجب'}
+                      </div>
+                    </div>
+                    <Link
+                      to={`/student/assessments/${a.assessmentId}`}
+                      className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700"
+                    >
+                      ابدأ
+                    </Link>
+                  </div>
+                ))
             )}
           </div>
         </div>

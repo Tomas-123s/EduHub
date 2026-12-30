@@ -12,6 +12,10 @@ public class Assessment
 
     public long CourseId { get; set; }
 
+    public long? CourseSectionId { get; set; }
+
+    public long? LessonId { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public string? Description { get; set; }
@@ -71,7 +75,7 @@ public class Assessment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT AssessmentId, CourseId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
+            SELECT AssessmentId, CourseId, CourseSectionId, LessonId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
             FROM dbo.Assessments
             ORDER BY AssessmentId;";
 
@@ -120,7 +124,7 @@ public class Assessment
         long assessmentId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT AssessmentId, CourseId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
+            SELECT AssessmentId, CourseId, CourseSectionId, LessonId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
             FROM dbo.Assessments
             WHERE AssessmentId = @AssessmentId;";
 
@@ -171,13 +175,15 @@ public class Assessment
         ArgumentNullException.ThrowIfNull(entity);
 
         const string sql = @"
-            INSERT INTO dbo.Assessments (CourseId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId)
+            INSERT INTO dbo.Assessments (CourseId, CourseSectionId, LessonId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId)
             OUTPUT INSERTED.AssessmentId
-            VALUES (@CourseId, @Title, @Description, @AssessmentType, @IsPublished, @MaximumAttempts, @TimeLimitMinutes, @RandomizeQuestions, @RandomizeOptions, @AvailableAt, @ClosedAt, @CorrectAnswersRevealedAt, @CorrectAnswersRevealedByPersonId);";
+            VALUES (@CourseId, @CourseSectionId, @LessonId, @Title, @Description, @AssessmentType, @IsPublished, @MaximumAttempts, @TimeLimitMinutes, @RandomizeQuestions, @RandomizeOptions, @AvailableAt, @ClosedAt, @CorrectAnswersRevealedAt, @CorrectAnswersRevealedByPersonId);";
 
 
         await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseId", SqlDbType.BigInt, entity.CourseId);
+        AddParameter(command, "@CourseSectionId", SqlDbType.BigInt, entity.CourseSectionId);
+        AddParameter(command, "@LessonId", SqlDbType.BigInt, entity.LessonId);
         AddParameter(command, "@Title", SqlDbType.NVarChar, entity.Title, size: 200);
         AddParameter(command, "@Description", SqlDbType.NVarChar, entity.Description, size: -1);
         AddParameter(command, "@AssessmentType", SqlDbType.NVarChar, entity.AssessmentType, size: 20);
@@ -236,6 +242,8 @@ public class Assessment
         const string sql = @"
             UPDATE dbo.Assessments
             SET CourseId = @CourseId,
+            CourseSectionId = @CourseSectionId,
+            LessonId = @LessonId,
             Title = @Title,
             Description = @Description,
             AssessmentType = @AssessmentType,
@@ -254,6 +262,8 @@ public class Assessment
 
         await using SqlCommand command = new SqlCommand(sql, connection, transaction);
         AddParameter(command, "@CourseId", SqlDbType.BigInt, entity.CourseId);
+        AddParameter(command, "@CourseSectionId", SqlDbType.BigInt, entity.CourseSectionId);
+        AddParameter(command, "@LessonId", SqlDbType.BigInt, entity.LessonId);
         AddParameter(command, "@Title", SqlDbType.NVarChar, entity.Title, size: 200);
         AddParameter(command, "@Description", SqlDbType.NVarChar, entity.Description, size: -1);
         AddParameter(command, "@AssessmentType", SqlDbType.NVarChar, entity.AssessmentType, size: 20);
@@ -323,7 +333,7 @@ public class Assessment
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT AssessmentId, CourseId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
+            SELECT AssessmentId, CourseId, CourseSectionId, LessonId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
             FROM dbo.Assessments
             WHERE CourseId = @CourseId
             ORDER BY AssessmentId;";
@@ -369,7 +379,7 @@ public class Assessment
                 WHERE CourseId = @CourseId;";
 
         const string pageSql = @"
-            SELECT AssessmentId, CourseId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
+            SELECT AssessmentId, CourseId, CourseSectionId, LessonId, Title, Description, AssessmentType, IsPublished, MaximumAttempts, TimeLimitMinutes, RandomizeQuestions, RandomizeOptions, AvailableAt, ClosedAt, CorrectAnswersRevealedAt, CorrectAnswersRevealedByPersonId, CreatedAt, UpdatedAt
             FROM dbo.Assessments
             WHERE CourseId = @CourseId
             ORDER BY CreatedAt DESC, AssessmentId DESC
@@ -408,20 +418,22 @@ public class Assessment
         {
             AssessmentId = reader.GetInt64(0),
             CourseId = reader.GetInt64(1),
-            Title = reader.GetString(2),
-            Description = reader.IsDBNull(3) ? null : reader.GetString(3),
-            AssessmentType = reader.GetString(4),
-            IsPublished = reader.GetBoolean(5),
-            MaximumAttempts = reader.GetByte(6),
-            TimeLimitMinutes = reader.IsDBNull(7) ? null : reader.GetInt16(7),
-            RandomizeQuestions = reader.GetBoolean(8),
-            RandomizeOptions = reader.GetBoolean(9),
-            AvailableAt = reader.IsDBNull(10) ? null : reader.GetDateTime(10),
-            ClosedAt = reader.IsDBNull(11) ? null : reader.GetDateTime(11),
-            CorrectAnswersRevealedAt = reader.IsDBNull(12) ? null : reader.GetDateTime(12),
-            CorrectAnswersRevealedByPersonId = reader.IsDBNull(13) ? null : reader.GetInt64(13),
-            CreatedAt = reader.GetDateTime(14),
-            UpdatedAt = reader.GetDateTime(15),
+            CourseSectionId = reader.IsDBNull(2) ? null : reader.GetInt64(2),
+            LessonId = reader.IsDBNull(3) ? null : reader.GetInt64(3),
+            Title = reader.GetString(4),
+            Description = reader.IsDBNull(5) ? null : reader.GetString(5),
+            AssessmentType = reader.GetString(6),
+            IsPublished = reader.GetBoolean(7),
+            MaximumAttempts = reader.GetByte(8),
+            TimeLimitMinutes = reader.IsDBNull(9) ? null : reader.GetInt16(9),
+            RandomizeQuestions = reader.GetBoolean(10),
+            RandomizeOptions = reader.GetBoolean(11),
+            AvailableAt = reader.IsDBNull(12) ? null : reader.GetDateTime(12),
+            ClosedAt = reader.IsDBNull(13) ? null : reader.GetDateTime(13),
+            CorrectAnswersRevealedAt = reader.IsDBNull(14) ? null : reader.GetDateTime(14),
+            CorrectAnswersRevealedByPersonId = reader.IsDBNull(15) ? null : reader.GetInt64(15),
+            CreatedAt = reader.GetDateTime(16),
+            UpdatedAt = reader.GetDateTime(17),
         };
     }
 

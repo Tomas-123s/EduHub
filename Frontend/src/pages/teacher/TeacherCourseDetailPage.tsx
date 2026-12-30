@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, Loader2, Plus, Trash2, Video as VideoIcon } from 'lucide-react';
+import { ArrowRight, BookOpen, ClipboardCheck, Loader2, Plus, Trash2, Video as VideoIcon } from 'lucide-react';
 import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
-import type { CourseSection, Lesson, Video } from '../../types/api';
+import type { Assessment, CourseSection, Lesson, PagedResult, Video } from '../../types/api';
 
 export function TeacherCourseDetailPage() {
   const { courseId } = useParams<{ courseId: string }>();
@@ -14,6 +14,7 @@ export function TeacherCourseDetailPage() {
   const [sections, setSections] = useState<CourseSection[]>([]);
   const [lessonsBySection, setLessonsBySection] = useState<Record<number, Lesson[]>>({});
   const [videosByLesson, setVideosByLesson] = useState<Record<number, Video[]>>({});
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -33,8 +34,14 @@ export function TeacherCourseDetailPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await apiRequest<CourseSection[]>(`/api/courses/${numericCourseId}/sections`);
+      const [data, assessPage] = await Promise.all([
+        apiRequest<CourseSection[]>(`/api/courses/${numericCourseId}/sections`),
+        apiRequest<PagedResult<Assessment>>(
+          `/api/courses/${numericCourseId}/assessments?pageNumber=1&pageSize=100`,
+        ).catch(() => ({ items: [], pageNumber: 1, pageSize: 100, totalCount: 0, totalPages: 0 })),
+      ]);
       setSections(data);
+      setAssessments(assessPage.items);
       const lessonEntries = await Promise.all(
         data.map(async (section) => {
           const lessons = await apiRequest<Lesson[]>(
@@ -315,23 +322,37 @@ export function TeacherCourseDetailPage() {
       <div className="space-y-4">
         {sections.map((section) => {
           const lessons = lessonsBySection[section.courseSectionId] ?? [];
+          const sectionAssessments = assessments.filter(
+            (a) => a.courseSectionId === section.courseSectionId && !a.lessonId,
+          );
           return (
             <div
               key={section.courseSectionId}
               className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <h3 className="text-base font-extrabold text-slate-900">
                   {section.sortOrder}. {section.title}
                 </h3>
-                <span className="text-xs font-semibold text-slate-500">
-                  {lessons.length} دروس
-                </span>
+                <div className="flex items-center gap-3">
+                  <Link
+                    to={`/teacher/assessments?courseId=${numericCourseId}&sectionId=${section.courseSectionId}`}
+                    className="text-xs font-bold text-indigo-600 hover:underline"
+                  >
+                    + امتحان / واجب للقسم
+                  </Link>
+                  <span className="text-xs font-semibold text-slate-500">
+                    {lessons.length} دروس
+                  </span>
+                </div>
               </div>
 
               <div className="space-y-3">
                 {lessons.map((lesson) => {
                   const videos = videosByLesson[lesson.lessonId] ?? [];
+                  const lessonAssessments = assessments.filter(
+                    (a) => a.lessonId === lesson.lessonId,
+                  );
                   return (
                     <div
                       key={lesson.lessonId}
@@ -344,13 +365,21 @@ export function TeacherCourseDetailPage() {
                           </span>
                           <StatusBadge status={lesson.isPublished ? 'Ready' : 'Pending'} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleLesson(lesson)}
-                          className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                        >
-                          {lesson.isPublished ? 'إلغاء النشر' : 'نشر الدرس'}
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <Link
+                            to={`/teacher/assessments?courseId=${numericCourseId}&sectionId=${section.courseSectionId}&lessonId=${lesson.lessonId}`}
+                            className="text-xs font-bold text-indigo-600 hover:underline"
+                          >
+                            + امتحان / واجب للدرس
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleLesson(lesson)}
+                            className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                          >
+                            {lesson.isPublished ? 'إلغاء النشر' : 'نشر الدرس'}
+                          </button>
+                        </div>
                       </div>
 
                       {videos.length > 0 && (
@@ -432,10 +461,62 @@ export function TeacherCourseDetailPage() {
                           إضافة فيديو
                         </button>
                       </div>
+
+                      {lessonAssessments.length > 0 && (
+                        <div className="space-y-1.5 border-t border-slate-200 pt-2">
+                          {lessonAssessments.map((a) => (
+                            <div
+                              key={a.assessmentId}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs"
+                            >
+                              <div className="flex items-center gap-2">
+                                <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
+                                <span className="font-bold text-indigo-900">{a.title}</span>
+                                <span className="text-indigo-700">
+                                  ({a.assessmentType === 'Exam' ? 'امتحان' : 'واجب'})
+                                </span>
+                                <StatusBadge status={a.isPublished ? 'Active' : 'Pending'} />
+                              </div>
+                              <Link
+                                to={`/teacher/assessments?courseId=${numericCourseId}`}
+                                className="font-bold text-indigo-700 hover:underline"
+                              >
+                                إدارة
+                              </Link>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
+
+              {sectionAssessments.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {sectionAssessments.map((a) => (
+                    <div
+                      key={a.assessmentId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <ClipboardCheck className="h-3.5 w-3.5 text-indigo-600" />
+                        <span className="font-bold text-indigo-900">{a.title}</span>
+                        <span className="text-indigo-700">
+                          ({a.assessmentType === 'Exam' ? 'امتحان على القسم' : 'واجب على القسم'})
+                        </span>
+                        <StatusBadge status={a.isPublished ? 'Active' : 'Pending'} />
+                      </div>
+                      <Link
+                        to={`/teacher/assessments?courseId=${numericCourseId}`}
+                        className="font-bold text-indigo-700 hover:underline"
+                      >
+                        إدارة
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <input

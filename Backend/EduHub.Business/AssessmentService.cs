@@ -30,6 +30,8 @@ public class AssessmentService
         bool randomizeOptions = false,
         DateTime? availableAt = null,
         DateTime? closedAt = null,
+        long? courseSectionId = null,
+        long? lessonId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -40,9 +42,18 @@ public class AssessmentService
             throw new InvalidOperationException("The course does not exist or is deleted.");
         }
 
+        (long? resolvedSectionId, long? resolvedLessonId) = await ResolveAndValidatePlacementAsync(
+            connectionFactory,
+            courseId,
+            courseSectionId,
+            lessonId,
+            cancellationToken);
+
         Assessment assessment = new Assessment
         {
             CourseId = courseId,
+            CourseSectionId = resolvedSectionId,
+            LessonId = resolvedLessonId,
             Title = ValidateTitle(title),
             Description = NormalizeOptional(description),
             AssessmentType = ValidateType(assessmentType),
@@ -70,6 +81,8 @@ public class AssessmentService
         bool randomizeOptions,
         DateTime? availableAt,
         DateTime? closedAt,
+        long? courseSectionId = null,
+        long? lessonId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -92,6 +105,15 @@ public class AssessmentService
             throw new InvalidOperationException("An assessment with revealed answers cannot be edited.");
         }
 
+        (long? resolvedSectionId, long? resolvedLessonId) = await ResolveAndValidatePlacementAsync(
+            connectionFactory,
+            assessment.CourseId,
+            courseSectionId,
+            lessonId,
+            cancellationToken);
+
+        assessment.CourseSectionId = resolvedSectionId;
+        assessment.LessonId = resolvedLessonId;
         assessment.Title = cleanTitle;
         assessment.Description = NormalizeOptional(description);
         assessment.AssessmentType = cleanType;
@@ -277,5 +299,54 @@ public class AssessmentService
     private static string? NormalizeOptional(string? value)
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private static async Task<(long? SectionId, long? LessonId)> ResolveAndValidatePlacementAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long courseId,
+        long? courseSectionId,
+        long? lessonId,
+        CancellationToken cancellationToken)
+    {
+        if (lessonId is not null)
+        {
+            Lesson? lesson = await Lesson.GetByIdAsync(connectionFactory, lessonId.Value, cancellationToken: cancellationToken);
+            if (lesson is null)
+            {
+                throw new InvalidOperationException("The selected lesson does not exist.");
+            }
+
+            CourseSection? parentSection = await CourseSection.GetByIdAsync(
+                connectionFactory,
+                lesson.CourseSectionId,
+                cancellationToken: cancellationToken);
+            if (parentSection is null || parentSection.CourseId != courseId)
+            {
+                throw new InvalidOperationException("The selected lesson does not belong to this course.");
+            }
+
+            if (courseSectionId is not null && courseSectionId.Value != lesson.CourseSectionId)
+            {
+                throw new InvalidOperationException("The selected lesson does not belong to the selected section.");
+            }
+
+            return (lesson.CourseSectionId, lesson.LessonId);
+        }
+
+        if (courseSectionId is not null)
+        {
+            CourseSection? section = await CourseSection.GetByIdAsync(
+                connectionFactory,
+                courseSectionId.Value,
+                cancellationToken: cancellationToken);
+            if (section is null || section.CourseId != courseId)
+            {
+                throw new InvalidOperationException("The selected section does not belong to this course.");
+            }
+
+            return (section.CourseSectionId, null);
+        }
+
+        return (null, null);
     }
 }

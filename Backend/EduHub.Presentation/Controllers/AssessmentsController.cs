@@ -74,6 +74,8 @@ public class AssessmentsController : ControllerBase
             request.RandomizeOptions,
             request.AvailableAt,
             request.ClosedAt,
+            request.CourseSectionId,
+            request.LessonId,
             cancellationToken);
 
         return CreatedAtAction(nameof(GetById), new { assessmentId }, new { assessmentId });
@@ -99,6 +101,8 @@ public class AssessmentsController : ControllerBase
             request.RandomizeOptions,
             request.AvailableAt,
             request.ClosedAt,
+            request.CourseSectionId,
+            request.LessonId,
             cancellationToken);
 
         return updated ? NoContent() : NotFound(new { error = "Assessment not found." });
