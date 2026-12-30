@@ -5,6 +5,7 @@ using EduHub.Presentation.DTOs;
 using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace EduHub.Presentation.Controllers;
@@ -101,6 +102,7 @@ public class InvitesController : ControllerBase
 
     [HttpPost("accept")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.AuthByIp)]
     public async Task<ActionResult<AuthResponse>> AcceptInvite(
         [FromBody] AcceptInviteRequest request,
         CancellationToken cancellationToken)

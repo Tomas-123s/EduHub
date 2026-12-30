@@ -5,6 +5,7 @@ using EduHub.Presentation.DTOs;
 using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace EduHub.Presentation.Controllers;
@@ -25,6 +26,7 @@ public class AuthController : ControllerBase
     private readonly JwtSettings _jwtSettings;
     private readonly ApiAccessHelper _accessHelper;
     private readonly TeacherTeachingProfileService _teachingProfileService;
+    private readonly LoginLockoutService _loginLockoutService;
 
     public AuthController(
         DatabaseConnectionFactory connectionFactory,
@@ -38,7 +40,8 @@ public class AuthController : ControllerBase
         JwtTokenService jwtTokenService,
         IOptions<JwtSettings> jwtOptions,
         ApiAccessHelper accessHelper,
-        TeacherTeachingProfileService teachingProfileService)
+        TeacherTeachingProfileService teachingProfileService,
+        LoginLockoutService loginLockoutService)
     {
         _connectionFactory = connectionFactory;
         _accountService = accountService;
@@ -52,10 +55,12 @@ public class AuthController : ControllerBase
         _jwtSettings = jwtOptions.Value;
         _accessHelper = accessHelper;
         _teachingProfileService = teachingProfileService;
+        _loginLockoutService = loginLockoutService;
     }
 
     [HttpPost("register")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.AuthByIp)]
     public async Task<ActionResult<RegisterResponse>> Register(
         [FromBody] RegisterRequest request,
         CancellationToken cancellationToken)
@@ -113,6 +118,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("verify-email")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.OtpByIp)]
     public async Task<ActionResult<AuthResponse>> VerifyEmail(
         [FromBody] VerifyEmailRequest request,
         CancellationToken cancellationToken)
@@ -176,6 +182,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("resend-verification")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.OtpByIp)]
     public async Task<IActionResult> ResendVerification(
         [FromBody] ResendVerificationRequest request,
         CancellationToken cancellationToken)
@@ -210,6 +217,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("forgot-password")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.OtpByIp)]
     public async Task<IActionResult> ForgotPassword(
         [FromBody] ForgotPasswordRequest request,
         CancellationToken cancellationToken)
@@ -244,6 +252,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("reset-password")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.OtpByIp)]
     public async Task<IActionResult> ResetPassword(
         [FromBody] ResetPasswordRequest request,
         CancellationToken cancellationToken)
@@ -288,6 +297,8 @@ public class AuthController : ControllerBase
             newHash,
             cancellationToken);
 
+        _loginLockoutService.Reset(account.LoginPhone);
+
         return Ok(new { message = "تم تغيير كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن." });
     }
 
@@ -326,10 +337,18 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.AuthByIp)]
     public async Task<ActionResult<AuthResponse>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
+        if (_loginLockoutService.IsLockedOut(request.Phone))
+        {
+            return StatusCode(
+                StatusCodes.Status429TooManyRequests,
+                new { error = "تم إيقاف محاولات الدخول مؤقتًا لهذا الحساب. حاول مرة أخرى بعد قليل." });
+        }
+
         UserAccount? account = await _authenticationService.LoginAsync(
             _connectionFactory,
             request.Phone,
@@ -338,8 +357,18 @@ public class AuthController : ControllerBase
 
         if (account is null)
         {
+            bool lockedNow = _loginLockoutService.RecordFailure(request.Phone);
+            if (lockedNow)
+            {
+                return StatusCode(
+                    StatusCodes.Status429TooManyRequests,
+                    new { error = "تم إيقاف محاولات الدخول مؤقتًا لهذا الحساب. حاول مرة أخرى بعد قليل." });
+            }
+
             return Unauthorized(new { error = "Invalid phone number or password." });
         }
+
+        _loginLockoutService.Reset(request.Phone);
 
         List<Role> globalRoles = await _roleManagementService.GetGlobalRolesForAccountAsync(
             _connectionFactory,
@@ -364,6 +393,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.AuthByIp)]
     public async Task<ActionResult<AuthResponse>> Refresh(
         [FromBody] RefreshTokenRequest request,
         CancellationToken cancellationToken)

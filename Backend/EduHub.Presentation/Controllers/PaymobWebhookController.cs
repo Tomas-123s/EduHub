@@ -4,6 +4,7 @@ using EduHub.Data.Models;
 using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Text.Json;
 
 namespace EduHub.Presentation.Controllers;
@@ -33,6 +34,7 @@ public class PaymobWebhookController : ControllerBase
     }
 
     [AllowAnonymous]
+    [DisableRateLimiting]
     [HttpPost]
     public async Task<IActionResult> Process(CancellationToken cancellationToken)
     {

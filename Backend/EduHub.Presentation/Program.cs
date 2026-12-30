@@ -1,8 +1,11 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using EduHub.Business;
 using EduHub.Data;
 using EduHub.Presentation.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -74,11 +77,127 @@ builder.Services.AddScoped<AssessmentAttemptService>();
 builder.Services.AddScoped<TeacherPostService>();
 builder.Services.AddScoped<ReceiptImageCleanupService>();
 
-// Presentation helpers, in-memory cache, & background cleanup worker.
+// Presentation helpers, in-memory cache, adaptive load monitor, login lockout, & background cleanup worker.
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AppCacheHelper>();
+builder.Services.AddSingleton<AdaptiveLoadMonitor>();
+builder.Services.AddSingleton<LoginLockoutService>();
 builder.Services.AddScoped<ApiAccessHelper>();
 builder.Services.AddHostedService<ReceiptImageCleanupWorker>();
+
+// Forward real client IP headers when running behind a reverse proxy (Nginx / Cloudflare / Load Balancer).
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+});
+
+// Rate limiting:
+// 1. Global Rate Limiting: server-wide sliding-window cap chained with per-user (person_id) / per-IP limiters.
+// 2. Adaptive Rate Limiting: limits automatically scale down under high concurrent load via AdaptiveLoadMonitor.
+// 3. Sliding Window: used across all policies to avoid boundary burst spikes.
+// 4. Don't Leak Limits: generic 429 response with no internal limits, remaining counts, window sizes, or Retry-After leaks.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        // Intentionally omit X-RateLimit-* and Retry-After headers and exact quota details so limits are not leaked.
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { error = "تم تجاوز الحد المسموح من الطلبات. حاول مرة أخرى بعد قليل." },
+            cancellationToken);
+    };
+
+    PartitionedRateLimiter<HttpContext> systemWideLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        AdaptiveLoadMonitor loadMonitor = httpContext.RequestServices.GetRequiredService<AdaptiveLoadMonitor>();
+        int adaptiveLimit = loadMonitor.GetAdaptiveLimit(1000);
+
+        return RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: "global:system",
+            factory: _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = adaptiveLimit,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+
+    PartitionedRateLimiter<HttpContext> perIdentityLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        AdaptiveLoadMonitor loadMonitor = httpContext.RequestServices.GetRequiredService<AdaptiveLoadMonitor>();
+
+        // Use person_id claim from JWT for authenticated users so students on the same Wi-Fi don't block each other.
+        string? personId = httpContext.User.Identity?.IsAuthenticated == true
+            ? httpContext.User.FindFirst("person_id")?.Value
+              ?? httpContext.User.FindFirst("sub")?.Value
+              ?? httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            : null;
+
+        if (!string.IsNullOrWhiteSpace(personId))
+        {
+            return RateLimitPartition.GetSlidingWindowLimiter(
+                partitionKey: $"user:{personId}",
+                factory: _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = loadMonitor.GetAdaptiveLimit(100),
+                    Window = TimeSpan.FromMinutes(1),
+                    SegmentsPerWindow = 6,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    QueueLimit = 0
+                });
+        }
+
+        string clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"ip:{clientIp}",
+            factory: _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = loadMonitor.GetAdaptiveLimit(60),
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+
+    options.GlobalLimiter = PartitionedRateLimiter.CreateChained(systemWideLimiter, perIdentityLimiter);
+
+    options.AddPolicy(RateLimitPolicies.AuthByIp, httpContext =>
+    {
+        AdaptiveLoadMonitor loadMonitor = httpContext.RequestServices.GetRequiredService<AdaptiveLoadMonitor>();
+        string clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"auth-ip:{clientIp}",
+            factory: _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = loadMonitor.GetAdaptiveLimit(10),
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+
+    options.AddPolicy(RateLimitPolicies.OtpByIp, httpContext =>
+    {
+        AdaptiveLoadMonitor loadMonitor = httpContext.RequestServices.GetRequiredService<AdaptiveLoadMonitor>();
+        string clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: $"otp-ip:{clientIp}",
+            factory: _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = loadMonitor.GetAdaptiveLimit(5),
+                Window = TimeSpan.FromMinutes(10),
+                SegmentsPerWindow = 5,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+});
 
 // Controllers.
 builder.Services.AddControllers();
@@ -146,6 +265,20 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+app.Use(async (context, next) =>
+{
+    AdaptiveLoadMonitor loadMonitor = context.RequestServices.GetRequiredService<AdaptiveLoadMonitor>();
+    loadMonitor.Enter();
+    try
+    {
+        await next();
+    }
+    finally
+    {
+        loadMonitor.Exit();
+    }
+});
 app.UseMiddleware<ApiExceptionMiddleware>();
 
 if (!app.Environment.IsDevelopment())
@@ -163,10 +296,13 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseAuthentication();
+// Must run AFTER UseAuthentication() so authenticated requests are partitioned by JWT PersonId, not IP.
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", timestampUtc = DateTime.UtcNow }))
-   .AllowAnonymous();
+   .AllowAnonymous()
+   .DisableRateLimiting();
 
 app.MapControllers();
 
