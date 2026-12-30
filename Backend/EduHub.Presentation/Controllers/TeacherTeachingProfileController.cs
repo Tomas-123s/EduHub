@@ -22,6 +22,12 @@ public class TeacherTeachingProfileController : ControllerBase
         _service = service;
     }
 
+    [HttpGet("/api/teaching-subjects")]
+    public async Task<ActionResult<List<string>>> GetSubjects([FromQuery] List<string> stages, CancellationToken cancellationToken)
+    {
+        return Ok(await _service.GetAvailableSubjectsAsync(_connectionFactory, stages, cancellationToken));
+    }
+
     [HttpGet]
     public async Task<ActionResult<TeacherTeachingProfile>> Get(CancellationToken cancellationToken)
     {

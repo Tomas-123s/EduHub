@@ -383,11 +383,28 @@ function TeacherTeachingProfileForm({
 }) {
   const [subjectName, setSubjectName] = useState(profile?.subjectName ?? '');
   const [stages, setStages] = useState<TeacherTeachingProfile['stages']>(profile?.stages ?? []);
+  const [availableSubjects, setAvailableSubjects] = useState<string[]>([]);
 
   useEffect(() => {
     setSubjectName(profile?.subjectName ?? '');
     setStages(profile?.stages ?? []);
   }, [profile?.personId, profile?.subjectName, profile?.stages.join('|')]);
+
+  useEffect(() => {
+    if (stages.length === 0) {
+      setAvailableSubjects([]);
+      setSubjectName('');
+      return;
+    }
+    const query = new URLSearchParams();
+    stages.forEach((stage) => query.append('stages', stage));
+    apiRequest<string[]>(`/api/teaching-subjects?${query.toString()}`)
+      .then((subjects) => {
+        setAvailableSubjects(subjects);
+        setSubjectName((current) => subjects.includes(current) ? current : '');
+      })
+      .catch(() => setAvailableSubjects([]));
+  }, [stages.join('|')]);
 
   const choices: { value: TeacherTeachingProfile['stages'][number]; label: string }[] = [
     { value: 'Primary', label: 'ابتدائي' },
@@ -398,7 +415,7 @@ function TeacherTeachingProfileForm({
   return (
     <form onSubmit={(event) => { event.preventDefault(); void onSave(subjectName.trim(), stages); }} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
       <div><h2 className="text-lg font-extrabold text-slate-900">المادة والمراحل الدراسية</h2><p className="mt-1 text-xs text-slate-500">كل مدرس يحدد مادة واحدة، ويمكنه اختيار أكثر من مرحلة.</p></div>
-      <label className="block space-y-1.5"><span className="text-sm font-bold text-slate-700">المادة</span><input required maxLength={100} value={subjectName} onChange={(event) => setSubjectName(event.target.value)} placeholder="مثال: الرياضيات" className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600" /></label>
+      <label className="block space-y-1.5"><span className="text-sm font-bold text-slate-700">المادة (اختيار واحد)</span><select required value={subjectName} onChange={(event) => setSubjectName(event.target.value)} disabled={availableSubjects.length === 0} className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600 disabled:bg-slate-50"><option value="">{stages.length === 0 ? 'اختر مرحلة دراسية أولًا' : 'اختر المادة'}</option>{availableSubjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}</select></label>
       <fieldset className="space-y-2"><legend className="text-sm font-bold text-slate-700">المراحل التي تدرّسها</legend><div className="flex flex-wrap gap-2">{choices.map((choice) => {
         const checked = stages.includes(choice.value);
         return <label key={choice.value} className={`cursor-pointer rounded-xl border px-4 py-2 text-sm font-bold ${checked ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600'}`}><input type="checkbox" className="ml-2 accent-blue-600" checked={checked} onChange={() => setStages((current) => checked ? current.filter((item) => item !== choice.value) : [...current, choice.value])} />{choice.label}</label>;

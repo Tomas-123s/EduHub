@@ -16,6 +16,16 @@ public class TeacherTeachingProfileService
         return TeacherTeachingProfile.GetAsync(connectionFactory, personId, cancellationToken);
     }
 
+    public async Task<List<string>> GetAvailableSubjectsAsync(DatabaseConnectionFactory connectionFactory, IEnumerable<string> stages, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        ArgumentNullException.ThrowIfNull(stages);
+        List<string> cleanStages = stages.Distinct(StringComparer.Ordinal).ToList();
+        if (cleanStages.Any(stage => !AllowedStages.Contains(stage)))
+            throw new ArgumentException("One or more teaching stages are invalid.", nameof(stages));
+        return await TeachingSubject.GetAvailableForStagesAsync(connectionFactory, cleanStages, cancellationToken);
+    }
+
     public async Task SaveAsync(DatabaseConnectionFactory connectionFactory, long personId, string subjectName, IEnumerable<string> stages, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
@@ -24,6 +34,9 @@ public class TeacherTeachingProfileService
         List<string> cleanStages = stages.Distinct(StringComparer.Ordinal).ToList();
         if (cleanStages.Count == 0 || cleanStages.Any(stage => !AllowedStages.Contains(stage)))
             throw new ArgumentException("Choose at least one valid teaching stage.", nameof(stages));
+        List<string> availableSubjects = await TeachingSubject.GetAvailableForStagesAsync(connectionFactory, cleanStages, cancellationToken);
+        if (!availableSubjects.Contains(cleanSubject, StringComparer.Ordinal))
+            throw new ArgumentException("Choose a subject available for every selected teaching stage.", nameof(subjectName));
         await TeacherTeachingProfile.SaveAsync(connectionFactory, personId, cleanSubject, cleanStages, cancellationToken);
     }
 }
