@@ -193,6 +193,17 @@ public class Person
         return await UpdateCoreAsync(connection, null, person, cancellationToken);
     }
 
+    public static async Task<bool> UpdateNameAsync(DatabaseConnectionFactory connectionFactory, long personId, string fullName, CancellationToken cancellationToken = default)
+    {
+        const string sql = @"UPDATE dbo.People SET FullName = @FullName, UpdatedAt = SYSUTCDATETIME() WHERE PersonId = @PersonId;";
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@PersonId", SqlDbType.BigInt).Value = personId;
+        command.Parameters.Add("@FullName", SqlDbType.NVarChar, 200).Value = fullName;
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
     /// <summary>
     /// Runs Update inside an existing database transaction.
     /// </summary>

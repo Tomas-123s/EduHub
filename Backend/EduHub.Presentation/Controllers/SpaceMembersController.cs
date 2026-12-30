@@ -63,6 +63,19 @@ public class SpaceMembersController : ControllerBase
         return Ok(await _membershipService.GetAvailableMemberRolesAsync(_connectionFactory, cancellationToken));
     }
 
+    [HttpGet("{spaceMemberId:long}/permissions")]
+    public async Task<ActionResult<List<MemberPermissionStatus>>> GetMemberPermissionStatuses(
+        long teacherSpaceId,
+        long spaceMemberId,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpacePermissionAsync(
+            _connectionFactory, teacherSpaceId, User.GetPersonId(), SpacePermissions.MembersManage, cancellationToken);
+
+        return Ok(await _membershipService.GetMemberPermissionStatusesAsync(
+            _connectionFactory, teacherSpaceId, spaceMemberId, cancellationToken));
+    }
+
     [HttpGet("active/{personId:long}")]
     public async Task<ActionResult<SpaceMember>> GetActiveMembership(
         long teacherSpaceId,

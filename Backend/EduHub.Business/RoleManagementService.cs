@@ -217,6 +217,18 @@ public class RoleManagementService
         return await UserAccountLookupResult.SearchAsync(connectionFactory, search, cancellationToken);
     }
 
+    public async Task<List<SpaceMember>> GetAccountMembershipsAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long userAccountId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        UserAccount account = await UserAccount.GetByIdAsync(
+            connectionFactory, userAccountId, cancellationToken: cancellationToken)
+            ?? throw new KeyNotFoundException("User account not found.");
+        return await SpaceMember.GetByPersonIdAsync(connectionFactory, account.PersonId, cancellationToken);
+    }
+
     public async Task<List<Permission>> GetPermissionsAsync(DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);

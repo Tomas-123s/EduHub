@@ -3,20 +3,8 @@ import { Loader2, UserPlus } from 'lucide-react';
 import { apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
-import type { PersonLookupResult, Role, SpaceMember, TeacherSpace } from '../../types/api';
-
-const SPACE_PERMISSION_KEYS = [
-  'courses.manage',
-  'content.manage',
-  'videos.manage',
-  'enrollments.manage',
-  'payments.review',
-  'discounts.manage',
-  'assessments.manage',
-  'assessments.grade',
-  'posts.manage',
-  'members.manage',
-];
+import { getPermissionDescription, getPermissionName, getRoleName } from '../../utils/permissionLabels';
+import type { MemberPermissionStatus, PersonLookupResult, Role, SpaceMember, TeacherSpace } from '../../types/api';
 
 interface Props {
   space: TeacherSpace | null;
@@ -30,9 +18,8 @@ export function TeacherMembersPage({ space }: Props) {
   const [memberRoles, setMemberRoles] = useState<Role[]>([]);
   const [showStudentSuggestions, setShowStudentSuggestions] = useState(false);
   const [roleId, setRoleId] = useState('');
-  const [overrideMemberId, setOverrideMemberId] = useState('');
-  const [overridePermissionId, setOverridePermissionId] = useState('');
-  const [overrideEffect, setOverrideEffect] = useState<'Allow' | 'Deny'>('Allow');
+  const [selectedPermissionMember, setSelectedPermissionMember] = useState<SpaceMember | null>(null);
+  const [memberPermissions, setMemberPermissions] = useState<MemberPermissionStatus[]>([]);
   const [assistantName, setAssistantName] = useState('');
   const [assistantPhone, setAssistantPhone] = useState('');
   const [assistantEmail, setAssistantEmail] = useState('');
@@ -120,25 +107,39 @@ export function TeacherMembersPage({ space }: Props) {
     }
   }
 
-  async function handleOverride(e: FormEvent) {
-    e.preventDefault();
+  async function handleOpenPermissions(member: SpaceMember) {
     if (!space) return;
+    setError('');
+    try {
+      const permissions = await apiRequest<MemberPermissionStatus[]>(
+        `/api/teacher-spaces/${space.teacherSpaceId}/members/${member.spaceMemberId}/permissions`,
+      );
+      setSelectedPermissionMember(member);
+      setMemberPermissions(permissions);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تحميل صلاحيات العضو.');
+    }
+  }
+
+  async function handleTogglePermission(permission: MemberPermissionStatus) {
+    if (!space || !selectedPermissionMember) return;
+    const enabled = !permission.isEnabled;
     setError('');
     setSuccess('');
     try {
       await apiRequest(
-        `/api/teacher-spaces/${space.teacherSpaceId}/members/${Number(overrideMemberId)}/permissions`,
+        `/api/teacher-spaces/${space.teacherSpaceId}/members/${selectedPermissionMember.spaceMemberId}/permissions`,
         {
           method: 'POST',
-          body: JSON.stringify({
-            permissionId: Number(overridePermissionId),
-            effect: overrideEffect,
-          }),
+          body: JSON.stringify({ permissionId: permission.permissionId, effect: enabled ? 'Allow' : 'Deny' }),
         },
       );
-      setSuccess('تم حفظ استثناء الصلاحية بنجاح.');
+      setMemberPermissions((current) => current.map((item) =>
+        item.permissionId === permission.permissionId ? { ...item, isEnabled: enabled } : item,
+      ));
+      setSuccess(`تم ${enabled ? 'تفعيل' : 'إيقاف'} صلاحية ${getPermissionName(permission.permissionKey)}.`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'تعذر حفظ استثناء الصلاحية.');
+      setError(err instanceof ApiError ? err.message : 'تعذر تحديث الصلاحية.');
     }
   }
 
@@ -354,7 +355,7 @@ export function TeacherMembersPage({ space }: Props) {
             >
               <option value="">اختار نوع العضو</option>
               {memberRoles.map((role) => (
-                <option key={role.roleId} value={role.roleId}>{role.name}</option>
+                <option key={role.roleId} value={role.roleId}>{getRoleName(role.name)}</option>
               ))}
             </select>
           </div>
@@ -366,47 +367,45 @@ export function TeacherMembersPage({ space }: Props) {
           </button>
         </form>
 
-        <form
-          onSubmit={handleOverride}
-          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
-        >
-          <h2 className="text-lg font-extrabold text-slate-900">صلاحيات المساعد (Allow / Deny)</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input
-              type="number"
-              required
-              value={overrideMemberId}
-              onChange={(e) => setOverrideMemberId(e.target.value)}
-              placeholder="SpaceMemberId"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
-            />
-            <input
-              type="number"
-              required
-              value={overridePermissionId}
-              onChange={(e) => setOverridePermissionId(e.target.value)}
-              placeholder="PermissionId"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
-            />
-            <select
-              value={overrideEffect}
-              onChange={(e) => setOverrideEffect(e.target.value as 'Allow' | 'Deny')}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="Allow">سماح (Allow)</option>
-              <option value="Deny">منع (Deny)</option>
-            </select>
-          </div>
-          <p className="text-xs text-slate-500">
-            المفاتيح المتاحة: {SPACE_PERMISSION_KEYS.join(' • ')}
-          </p>
-          <button
-            type="submit"
-            className="rounded-xl bg-teal-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-teal-700 cursor-pointer"
-          >
-            حفظ الصلاحية
-          </button>
-        </form>
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          {selectedPermissionMember ? (
+            <>
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">صلاحيات الحساب</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {selectedPermissionMember.fullName ?? `PersonId: ${selectedPermissionMember.personId}`} — فعّل أو أوقف الصلاحيات المطلوبة.
+                </p>
+              </div>
+              <div className="max-h-[28rem] space-y-2 overflow-y-auto">
+                {memberPermissions.map((permission) => (
+                  <div key={permission.permissionId} className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">{getPermissionName(permission.permissionKey)}</h3>
+                      <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                        {getPermissionDescription(permission.permissionKey, permission.description)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={permission.isEnabled}
+                      onClick={() => void handleTogglePermission(permission)}
+                      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${permission.isEnabled ? 'bg-teal-600' : 'bg-slate-300'}`}
+                      title={permission.isEnabled ? 'إيقاف الصلاحية' : 'تفعيل الصلاحية'}
+                    >
+                      <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${permission.isEnabled ? 'right-1' : 'right-6'}`} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="py-8 text-center">
+              <h2 className="text-lg font-extrabold text-slate-900">صلاحيات الحساب</h2>
+              <p className="mt-2 text-sm text-slate-500">افتح حساب عضو من القائمة لعرض صلاحياته والتحكم فيها.</p>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 p-6">
@@ -423,9 +422,9 @@ export function TeacherMembersPage({ space }: Props) {
             <table className="w-full text-sm text-right">
               <thead className="text-xs text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="py-2.5 px-3">SpaceMemberId</th>
-                  <th className="py-2.5 px-3">PersonId</th>
-                  <th className="py-2.5 px-3">RoleId</th>
+                  <th className="py-2.5 px-3">رقم العضوية</th>
+                  <th className="py-2.5 px-3">الحساب</th>
+                  <th className="py-2.5 px-3">الدور</th>
                   <th className="py-2.5 px-3">الحالة</th>
                   <th className="py-2.5 px-3">إجراء</th>
                 </tr>
@@ -434,21 +433,35 @@ export function TeacherMembersPage({ space }: Props) {
                 {members.map((m) => (
                   <tr key={m.spaceMemberId}>
                     <td className="py-3 px-3 font-bold">{m.spaceMemberId}</td>
-                    <td className="py-3 px-3">{m.personId}</td>
-                    <td className="py-3 px-3">{m.roleId}</td>
+                    <td className="py-3 px-3">
+                      <span className="block font-bold">{m.fullName ?? 'حساب بدون اسم'}</span>
+                      <span className="text-xs text-slate-500">{getRoleName(m.accountType ?? '')} · PersonId: {m.personId}</span>
+                    </td>
+                    <td className="py-3 px-3">{getRoleName(memberRoles.find((role) => role.roleId === m.roleId)?.name ?? String(m.roleId))}</td>
                     <td className="py-3 px-3">
                       <StatusBadge status={m.status} />
                     </td>
                     <td className="py-3 px-3">
-                      {m.status === 'Active' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleEndMember(m.spaceMemberId)}
-                          className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
-                        >
-                          إنهاء العضوية
-                        </button>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {m.status === 'Active' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenPermissions(m)}
+                              className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                            >
+                              فتح الحساب والصلاحيات
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleEndMember(m.spaceMemberId)}
+                              className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
+                            >
+                              إنهاء العضوية
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

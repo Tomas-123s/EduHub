@@ -102,6 +102,11 @@ function TeacherOverview({
   const [uploadingImg, setUploadingImg] = useState(false);
   const [imgMsg, setImgMsg] = useState('');
   const [imgVersion, setImgVersion] = useState(0);
+  const [description, setDescription] = useState(space?.description ?? '');
+  const [descriptionSaving, setDescriptionSaving] = useState(false);
+  const [descriptionMsg, setDescriptionMsg] = useState('');
+
+  useEffect(() => setDescription(space?.description ?? ''), [space?.teacherSpaceId, space?.description]);
 
   useEffect(() => {
     if (!space) return;
@@ -232,6 +237,25 @@ function TeacherOverview({
     }
   }
 
+  async function handleSaveDescription(e: FormEvent) {
+    e.preventDefault();
+    if (!space) return;
+    setDescriptionSaving(true);
+    setDescriptionMsg('');
+    try {
+      await apiRequest<void>(`/api/teacher-spaces/${space.teacherSpaceId}/description`, {
+        method: 'PUT',
+        body: JSON.stringify({ description: description.trim() || null }),
+      });
+      setDescriptionMsg('تم حفظ وصف المساحة.');
+      await reload();
+    } catch (err) {
+      setDescriptionMsg(err instanceof ApiError ? err.message : 'تعذر حفظ الوصف.');
+    } finally {
+      setDescriptionSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl bg-gradient-to-l from-blue-600 to-teal-600 text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
@@ -278,6 +302,25 @@ function TeacherOverview({
           {uploadingImg ? 'جارٍ الرفع...' : 'حفظ الصورة'}
         </button>
         {imgMsg && <span className="text-xs font-bold text-teal-600">{imgMsg}</span>}
+      </form>
+
+      <form onSubmit={handleSaveDescription} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+        <label htmlFor="teacher-space-description" className="block text-sm font-extrabold text-slate-800">وصفك ووصف مساحتك التعليمية</label>
+        <textarea
+          id="teacher-space-description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={2000}
+          rows={4}
+          placeholder="اكتب نبذة عنك وعن المواد أو أسلوب التدريس في مساحتك..."
+          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={descriptionSaving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60">
+            {descriptionSaving ? 'جارٍ الحفظ...' : 'حفظ الوصف'}
+          </button>
+          {descriptionMsg && <span className="text-xs font-bold text-teal-700">{descriptionMsg}</span>}
+        </div>
       </form>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

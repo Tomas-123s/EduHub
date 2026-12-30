@@ -233,6 +233,13 @@ public class AccountService
             }, cancellationToken: cancellationToken);
     }
 
+    public async Task<bool> UpdatePersonNameAsync(DatabaseConnectionFactory connectionFactory, long personId, string fullName, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        string cleanFullName = InputValidator.RequireText(fullName, nameof(fullName), 200);
+        return await Person.UpdateNameAsync(connectionFactory, personId, cleanFullName, cancellationToken);
+    }
+
     /// <summary>
     /// Changes an account status. Physical account deletion is not supported.
     /// </summary>

@@ -11,6 +11,12 @@ public class SpaceMembershipService
 {
     private static readonly string[] EndStatuses = { "Ended", "Removed" };
     private static readonly string[] PermissionEffects = { "Allow", "Deny" };
+    private readonly AuthorizationService _authorizationService;
+
+    public SpaceMembershipService(AuthorizationService authorizationService)
+    {
+        _authorizationService = authorizationService;
+    }
 
     /// <summary>
     /// Adds a new Active membership for a Student or Assistant account.
@@ -258,6 +264,35 @@ public class SpaceMembershipService
         ArgumentNullException.ThrowIfNull(connectionFactory);
         List<Role> roles = await Role.GetAllAsync(connectionFactory, cancellationToken);
         return roles.Where(role => role.Scope == "TeacherSpace" && role.IsActive).ToList();
+    }
+
+    public async Task<List<MemberPermissionStatus>> GetMemberPermissionStatusesAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        long spaceMemberId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        SpaceMember member = await SpaceMember.GetByIdAsync(
+            connectionFactory, spaceMemberId, cancellationToken: cancellationToken)
+            ?? throw new KeyNotFoundException("Space member not found.");
+        if (member.TeacherSpaceId != teacherSpaceId)
+        {
+            throw new UnauthorizedAccessException("Space member belongs to a different TeacherSpace.");
+        }
+
+        List<Permission> permissions = await Permission.GetByScopeAsync(
+            connectionFactory, "TeacherSpace", cancellationToken);
+        HashSet<string> enabledKeys = await _authorizationService.GetTeacherSpacePermissionsAsync(
+            connectionFactory, spaceMemberId, cancellationToken);
+
+        return permissions.Select(permission => new MemberPermissionStatus
+        {
+            PermissionId = permission.PermissionId,
+            PermissionKey = permission.PermissionKey,
+            Description = permission.Description,
+            IsEnabled = enabledKeys.Contains(permission.PermissionKey)
+        }).ToList();
     }
 
     public async Task<SpaceMember?> GetActiveMembershipAsync(

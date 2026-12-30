@@ -167,4 +167,35 @@ public class TeacherSpaceService
         space.Name = cleanName;
         return await TeacherSpace.UpdateAsync(connectionFactory, space, cancellationToken: cancellationToken);
     }
+
+    public async Task<bool> UpdateDescriptionAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, string? description, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        string? cleanDescription = string.IsNullOrWhiteSpace(description) ? null : InputValidator.RequireText(description, nameof(description), 2000);
+        return await TeacherSpace.UpdateDescriptionAsync(connectionFactory, teacherSpaceId, cleanDescription, cancellationToken);
+    }
+
+    public async Task<byte?> GetStudentRatingAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, long studentPersonId, CancellationToken cancellationToken = default)
+    {
+        await EnsureRatingEligibleAsync(connectionFactory, teacherSpaceId, studentPersonId, cancellationToken);
+        return await TeacherSpaceRating.GetAsync(connectionFactory, teacherSpaceId, studentPersonId, cancellationToken);
+    }
+
+    public async Task RateAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, long studentPersonId, byte rating, CancellationToken cancellationToken = default)
+    {
+        if (rating is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(rating), "Rating must be from 1 to 5.");
+        await EnsureRatingEligibleAsync(connectionFactory, teacherSpaceId, studentPersonId, cancellationToken);
+        await TeacherSpaceRating.SaveAsync(connectionFactory, teacherSpaceId, studentPersonId, rating, cancellationToken);
+    }
+
+    private static async Task EnsureRatingEligibleAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, long studentPersonId, CancellationToken cancellationToken)
+    {
+        UserAccount? account = await UserAccount.GetByPersonIdAsync(connectionFactory, studentPersonId, cancellationToken: cancellationToken);
+        if (account is null || account.AccountType != "Student" || account.AccountStatus != "Active")
+            throw new UnauthorizedAccessException("Only active students can rate a TeacherSpace.");
+        if (await SpaceMember.GetActiveByTeacherSpaceAndPersonIdAsync(connectionFactory, teacherSpaceId, studentPersonId, cancellationToken) is null)
+            throw new UnauthorizedAccessException("An active membership is required to rate this TeacherSpace.");
+        TeacherSpace? space = await TeacherSpace.GetByIdAsync(connectionFactory, teacherSpaceId, cancellationToken: cancellationToken);
+        if (space is null || space.Status != "Active") throw new InvalidOperationException("TeacherSpace is unavailable.");
+    }
 }

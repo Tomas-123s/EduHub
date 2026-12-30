@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, GraduationCap, MessageSquare } from 'lucide-react';
+import { ArrowRight, BookOpen, GraduationCap, MessageSquare, Star } from 'lucide-react';
 import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -31,6 +31,8 @@ export function StudentSpaceDetailPage() {
   const [createdEnrollmentId, setCreatedEnrollmentId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [myRating, setMyRating] = useState<number | null>(null);
+  const [ratingSaving, setRatingSaving] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!numericSpaceId || !account) return;
@@ -57,8 +59,11 @@ export function StudentSpaceDetailPage() {
           `/api/teacher-spaces/${numericSpaceId}/members/active/${account.personId}`,
         );
         setMembership(activeMember);
+        const currentRating = await apiRequest<number | null>(`/api/teacher-spaces/${numericSpaceId}/rating`);
+        setMyRating(currentRating);
       } catch {
         setMembership(null);
+        setMyRating(null);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر تحميل بيانات المساحة.');
@@ -116,6 +121,27 @@ export function StudentSpaceDetailPage() {
     }
   }
 
+  async function handleRate(rating: number) {
+    setRatingSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest<void>(`/api/teacher-spaces/${numericSpaceId}/rating`, {
+        method: 'POST',
+        body: JSON.stringify({ rating }),
+      });
+      setMyRating(rating);
+      const refreshed = await apiRequest<TeacherSpaceSummary[]>('/api/teacher-spaces/browse');
+      const updatedSpace = refreshed.find((item) => item.teacherSpaceId === numericSpaceId);
+      if (updatedSpace) setSpace(updatedSpace);
+      setSuccess('تم تسجيل تقييمك. يمكنك تغييره في أي وقت أثناء عضويتك النشطة.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر تسجيل التقييم.');
+    } finally {
+      setRatingSaving(false);
+    }
+  }
+
 
   return (
     <div className="space-y-6">
@@ -147,6 +173,17 @@ export function StudentSpaceDetailPage() {
           {space?.teacherName && (
             <p className="text-sm font-semibold text-slate-500">المدرس: {space.teacherName}</p>
           )}
+          {space?.description && <p className="pt-2 text-sm leading-7 text-slate-600">{space.description}</p>}
+          {space && <div className="flex items-center justify-center gap-1 pt-2 text-amber-500 sm:justify-start">
+            {[1, 2, 3, 4, 5].map((star) => <Star key={star} className={`h-4 w-4 ${star <= Math.round(space.averageRating) ? 'fill-current' : ''}`} />)}
+            <span className="mr-1 text-xs font-bold text-slate-600">{space.ratingCount ? `${space.averageRating.toFixed(1)} من 5 (${space.ratingCount} تقييم)` : 'لا توجد تقييمات بعد'}</span>
+          </div>}
+          {membership && <div className="flex items-center justify-center gap-1 pt-1 sm:justify-start" aria-label="قيّم المدرس من نجمة إلى خمس نجوم">
+            <span className="ml-2 text-xs font-bold text-slate-600">تقييمك:</span>
+            {[1, 2, 3, 4, 5].map((star) => <button key={star} type="button" disabled={ratingSaving} onClick={() => void handleRate(star)} aria-label={`${star} نجوم`} className="disabled:opacity-50">
+              <Star className={`h-5 w-5 ${star <= (myRating ?? 0) ? 'fill-amber-400 text-amber-500' : 'text-slate-300'} hover:fill-amber-300 hover:text-amber-400`} />
+            </button>)}
+          </div>}
           <div className="pt-1 flex flex-wrap justify-center sm:justify-start gap-2">
             {membership ? (
               <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">

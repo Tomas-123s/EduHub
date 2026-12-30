@@ -24,6 +24,12 @@ public class SpaceMember
 
     public DateTime? AccessExpiresAt { get; set; }
 
+    public string? FullName { get; set; }
+
+    public string? AccountType { get; set; }
+
+    public string? TeacherSpaceName { get; set; }
+
     /// <summary>
     /// Returns all rows from dbo.SpaceMembers ordered by primary key.
     /// </summary>
@@ -311,10 +317,13 @@ public class SpaceMember
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT SpaceMemberId, TeacherSpaceId, PersonId, RoleId, Status, JoinedAt, EndedAt, AccessExpiresAt
-            FROM dbo.SpaceMembers
-            WHERE TeacherSpaceId = @TeacherSpaceId
-            ORDER BY SpaceMemberId;";
+            SELECT sm.SpaceMemberId, sm.TeacherSpaceId, sm.PersonId, sm.RoleId, sm.Status,
+                   sm.JoinedAt, sm.EndedAt, sm.AccessExpiresAt, p.FullName, ua.AccountType
+            FROM dbo.SpaceMembers sm
+            LEFT JOIN dbo.People p ON p.PersonId = sm.PersonId
+            LEFT JOIN dbo.UserAccounts ua ON ua.PersonId = sm.PersonId
+            WHERE sm.TeacherSpaceId = @TeacherSpaceId
+            ORDER BY sm.SpaceMemberId;";
 
         await using SqlConnection connection = connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
@@ -329,6 +338,38 @@ public class SpaceMember
         }
 
         return items;
+    }
+
+    public static async Task<List<SpaceMember>> GetByPersonIdAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long personId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT sm.SpaceMemberId, sm.TeacherSpaceId, sm.PersonId, sm.RoleId, sm.Status,
+                   sm.JoinedAt, sm.EndedAt, sm.AccessExpiresAt, p.FullName, ua.AccountType, ts.Name
+            FROM dbo.SpaceMembers sm
+            INNER JOIN dbo.TeacherSpaces ts ON ts.TeacherSpaceId = sm.TeacherSpaceId
+            LEFT JOIN dbo.People p ON p.PersonId = sm.PersonId
+            LEFT JOIN dbo.UserAccounts ua ON ua.PersonId = sm.PersonId
+            WHERE sm.PersonId = @PersonId
+            ORDER BY sm.SpaceMemberId DESC;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@PersonId", SqlDbType.BigInt, personId);
+
+        List<SpaceMember> results = new List<SpaceMember>();
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            SpaceMember member = MapSpaceMember(reader);
+            member.TeacherSpaceName = reader.IsDBNull(10) ? null : reader.GetString(10);
+            results.Add(member);
+        }
+
+        return results;
     }
 
     /// <summary>
@@ -523,6 +564,8 @@ public class SpaceMember
             JoinedAt = reader.GetDateTime(5),
             EndedAt = reader.IsDBNull(6) ? null : reader.GetDateTime(6),
             AccessExpiresAt = reader.FieldCount > 7 && !reader.IsDBNull(7) ? reader.GetDateTime(7) : null,
+            FullName = reader.FieldCount > 8 && !reader.IsDBNull(8) ? reader.GetString(8) : null,
+            AccountType = reader.FieldCount > 9 && !reader.IsDBNull(9) ? reader.GetString(9) : null,
         };
     }
 

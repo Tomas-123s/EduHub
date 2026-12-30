@@ -49,9 +49,10 @@ public record AccountResponse(
     string AccountType,
     string AccountStatus,
     DateTime CreatedAt,
-    DateTime? LastLoginAt);
+    DateTime? LastLoginAt,
+    string FullName = "");
 
-public record UpdateProfileRequest(string FullName, string Phone, string? Email);
+public record UpdateProfileRequest(string FullName);
 
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 

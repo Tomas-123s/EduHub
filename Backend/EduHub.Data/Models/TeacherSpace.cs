@@ -16,6 +16,8 @@ public class TeacherSpace
 
     public string Name { get; set; } = string.Empty;
 
+    public string? Description { get; set; }
+
     public string Status { get; set; } = "Active";
 
     public DateTime CreatedAt { get; set; }
@@ -53,7 +55,7 @@ public class TeacherSpace
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt
+            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt, Description
             FROM dbo.TeacherSpaces
             ORDER BY TeacherSpaceId;";
 
@@ -102,7 +104,7 @@ public class TeacherSpace
         long teacherSpaceId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt
+            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt, Description
             FROM dbo.TeacherSpaces
             WHERE TeacherSpaceId = @TeacherSpaceId;";
 
@@ -275,7 +277,7 @@ public class TeacherSpace
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt
+            SELECT TeacherSpaceId, OwnerPersonId, Name, Status, CreatedAt, UpdatedAt, Description
             FROM dbo.TeacherSpaces
             WHERE OwnerPersonId = @OwnerPersonId;";
 
@@ -324,7 +326,7 @@ public class TeacherSpace
 
         const string pageSql = @"
             SELECT ts.TeacherSpaceId, ts.OwnerPersonId, ts.Name, ts.Status, ts.CreatedAt, ts.UpdatedAt,
-                   p.FullName AS OwnerFullName
+                   ts.Description, p.FullName AS OwnerFullName
             FROM dbo.TeacherSpaces ts
             INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
             WHERE @Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%'
@@ -368,10 +370,20 @@ public class TeacherSpace
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT ts.TeacherSpaceId, ts.Name, p.FullName AS TeacherName, ts.Status,
-                   CASE WHEN ts.TeacherImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasTeacherImage
+            SELECT ts.TeacherSpaceId, ts.Name, ts.OwnerPersonId, p.FullName AS TeacherName, ts.Status,
+                   ts.Description,
+                   CASE WHEN ts.TeacherImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasTeacherImage,
+                   COALESCE(rating.AverageRating, CAST(0 AS DECIMAL(3,2))) AS AverageRating,
+                   COALESCE(rating.RatingCount, 0) AS RatingCount
             FROM dbo.TeacherSpaces ts
             INNER JOIN dbo.People p ON p.PersonId = ts.OwnerPersonId
+            OUTER APPLY
+            (
+                SELECT CAST(AVG(CAST(r.Rating AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS AverageRating,
+                       COUNT(*) AS RatingCount
+                FROM dbo.TeacherSpaceRatings r
+                WHERE r.TeacherSpaceId = ts.TeacherSpaceId
+            ) rating
             WHERE ts.Status = N'Active'
               AND (@Search IS NULL OR ts.Name LIKE N'%' + @Search + N'%' OR p.FullName LIKE N'%' + @Search + N'%'
                    OR TRY_CONVERT(BIGINT, @Search) = ts.TeacherSpaceId
@@ -393,9 +405,13 @@ public class TeacherSpace
             {
                 TeacherSpaceId = reader.GetInt64(0),
                 Name = reader.GetString(1),
-                TeacherName = reader.GetString(2),
-                Status = reader.GetString(3),
-                HasTeacherImage = reader.GetBoolean(4),
+                TeacherPersonId = reader.GetInt64(2),
+                TeacherName = reader.GetString(3),
+                Status = reader.GetString(4),
+                Description = reader.IsDBNull(5) ? null : reader.GetString(5),
+                HasTeacherImage = reader.GetBoolean(6),
+                AverageRating = reader.GetDecimal(7),
+                RatingCount = reader.GetInt32(8),
             });
         }
 
@@ -424,6 +440,26 @@ public class TeacherSpace
         imageParam.Value = imageData;
         AddParameter(command, "@ImageContentType", SqlDbType.NVarChar, imageContentType, 100);
 
+        return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
+    }
+
+    public static async Task<bool> UpdateDescriptionAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long teacherSpaceId,
+        string? description,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            UPDATE dbo.TeacherSpaces
+            SET Description = @Description,
+                UpdatedAt = SYSUTCDATETIME()
+            WHERE TeacherSpaceId = @TeacherSpaceId;";
+
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        AddParameter(command, "@TeacherSpaceId", SqlDbType.BigInt, teacherSpaceId);
+        AddParameter(command, "@Description", SqlDbType.NVarChar, description, size: 2000);
         return (await command.ExecuteNonQueryAsync(cancellationToken)) > 0;
     }
 
@@ -463,7 +499,8 @@ public class TeacherSpace
             Status = reader.GetString(3),
             CreatedAt = reader.GetDateTime(4),
             UpdatedAt = reader.GetDateTime(5),
-            OwnerFullName = reader.FieldCount > 6 && !reader.IsDBNull(6) ? reader.GetString(6) : null,
+            Description = reader.FieldCount > 6 && !reader.IsDBNull(6) ? reader.GetString(6) : null,
+            OwnerFullName = reader.FieldCount > 7 && !reader.IsDBNull(7) ? reader.GetString(7) : null,
         };
     }
 
@@ -499,9 +536,17 @@ public class TeacherSpaceSummary
 {
     public long TeacherSpaceId { get; set; }
 
+    public long TeacherPersonId { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     public string TeacherName { get; set; } = string.Empty;
+
+    public string? Description { get; set; }
+
+    public decimal AverageRating { get; set; }
+
+    public int RatingCount { get; set; }
 
     public string Status { get; set; } = string.Empty;
 

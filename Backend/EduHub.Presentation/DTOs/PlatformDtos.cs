@@ -70,3 +70,7 @@ public record ChangeCommissionDueDateRequest(
 public record WaiveCommissionRequest(string Reason);
 
 public record CreatePreservationRecordRequest(long TeacherSpaceId, long AcademicYearId);
+
+public record UpdateTeacherSpaceDescriptionRequest(string? Description);
+
+public record RateTeacherSpaceRequest(byte Rating);

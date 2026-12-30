@@ -92,15 +92,13 @@ export function AppShell({ title, subtitle, navItems, children }: AppShellProps)
           <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-slate-800 truncate">
-                {account?.loginPhone}
+                {account?.fullName || 'المستخدم'}
               </span>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 shrink-0">
                 {roleBadge}
               </span>
             </div>
-            {account?.normalizedEmail && (
-              <p className="text-xs text-slate-500 mt-1 truncate">{account.normalizedEmail}</p>
-            )}
+            <p className="text-xs text-slate-500 mt-1">رقم المستخدم: #{account?.userAccountId}</p>
           </div>
           <button
             type="button"

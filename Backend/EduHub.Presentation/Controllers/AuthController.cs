@@ -167,7 +167,7 @@ public class AuthController : ControllerBase
             accessExpiresAtUtc,
             refreshToken,
             refreshExpiresAtUtc,
-            ToAccountResponse(account),
+            await ToAccountResponseAsync(account, cancellationToken),
             globalRoles.Select(r => r.Name).ToList()));
     }
 
@@ -306,7 +306,7 @@ public class AuthController : ControllerBase
             studentStudyYearId: null,
             cancellationToken);
 
-        return StatusCode(StatusCodes.Status201Created, ToAccountResponse(account));
+        return StatusCode(StatusCodes.Status201Created, await ToAccountResponseAsync(account, cancellationToken));
     }
 
     [HttpPost("login")]
@@ -343,7 +343,7 @@ public class AuthController : ControllerBase
             accessExpiresAtUtc,
             refreshToken,
             refreshExpiresAtUtc,
-            ToAccountResponse(account),
+            await ToAccountResponseAsync(account, cancellationToken),
             globalRoles.Select(r => r.Name).ToList()));
     }
 
@@ -378,7 +378,7 @@ public class AuthController : ControllerBase
             accessExpiresAtUtc,
             newRefreshToken,
             newRefreshExpiresAtUtc,
-            ToAccountResponse(account),
+            await ToAccountResponseAsync(account, cancellationToken),
             globalRoles.Select(r => r.Name).ToList()));
     }
 
@@ -411,7 +411,7 @@ public class AuthController : ControllerBase
             return NotFound(new { error = "Account not found." });
         }
 
-        return Ok(ToAccountResponse(account));
+        return Ok(await ToAccountResponseAsync(account, cancellationToken));
     }
 
     [HttpPut("me")]
@@ -421,12 +421,10 @@ public class AuthController : ControllerBase
         CancellationToken cancellationToken)
     {
         long personId = User.GetPersonId();
-        bool updated = await _accountService.UpdatePersonAsync(
+        bool updated = await _accountService.UpdatePersonNameAsync(
             _connectionFactory,
             personId,
             request.FullName,
-            request.Phone,
-            request.Email,
             cancellationToken);
 
         return updated ? NoContent() : NotFound(new { error = "Person not found." });
@@ -467,8 +465,9 @@ public class AuthController : ControllerBase
         return updated ? NoContent() : NotFound(new { error = "Account not found." });
     }
 
-    private static AccountResponse ToAccountResponse(UserAccount account)
+    private async Task<AccountResponse> ToAccountResponseAsync(UserAccount account, CancellationToken cancellationToken)
     {
+        Person? person = await Person.GetByIdAsync(_connectionFactory, account.PersonId, cancellationToken: cancellationToken);
         return new AccountResponse(
             account.UserAccountId,
             account.PersonId,
@@ -477,6 +476,7 @@ public class AuthController : ControllerBase
             account.AccountType,
             account.AccountStatus,
             account.CreatedAt,
-            account.LastLoginAt);
+            account.LastLoginAt,
+            person?.FullName ?? string.Empty);
     }
 }

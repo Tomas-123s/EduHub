@@ -3,6 +3,7 @@ export type AccountType = 'Teacher' | 'Student' | 'Assistant';
 export interface AccountResponse {
   userAccountId: number;
   personId: number;
+  fullName: string;
   loginPhone: string;
   normalizedEmail: string | null;
   accountType: AccountType;
@@ -76,6 +77,7 @@ export interface TeacherSpace {
   ownerPersonId: number;
   ownerFullName?: string | null;
   name: string;
+  description?: string | null;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -83,8 +85,12 @@ export interface TeacherSpace {
 
 export interface TeacherSpaceSummary {
   teacherSpaceId: number;
+  teacherPersonId: number;
   name: string;
   teacherName: string;
+  description: string | null;
+  averageRating: number;
+  ratingCount: number;
   status: string;
   hasTeacherImage: boolean;
 }
@@ -100,6 +106,13 @@ export interface UserAccountLookupResult {
   fullName: string;
   loginPhone: string;
   accountType: AccountType;
+}
+
+export interface MemberPermissionStatus {
+  permissionId: number;
+  permissionKey: string;
+  description: string | null;
+  isEnabled: boolean;
 }
 
 export interface TeacherSpaceStatusHistory {
@@ -120,6 +133,10 @@ export interface SpaceMember {
   status: string;
   joinedAt: string;
   endedAt: string | null;
+  accessExpiresAt?: string | null;
+  fullName?: string | null;
+  accountType?: AccountType | null;
+  teacherSpaceName?: string | null;
 }
 
 export interface Course {

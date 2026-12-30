@@ -5,8 +5,10 @@ import {
   Calendar,
   LayoutDashboard,
   Shield,
+  Star,
   User,
   Wallet,
+  GraduationCap,
 } from 'lucide-react';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
@@ -16,8 +18,8 @@ import { AdminRolesPage } from './admin/AdminRolesPage';
 import { AdminAcademicPage } from './admin/AdminAcademicPage';
 import { AdminUsageFeesPage } from './admin/AdminUsageFeesPage';
 import { AdminPreservationPage } from './admin/AdminPreservationPage';
-import { apiRequest } from '../api/client';
-import type { PagedResult, TeacherSpace } from '../types/api';
+import { API_BASE_URL, apiRequest } from '../api/client';
+import type { TeacherSpaceSummary } from '../types/api';
 
 const navItems: NavItem[] = [
   { label: 'نظرة عامة', to: '/admin', icon: <LayoutDashboard className="h-4 w-4" />, end: true },
@@ -30,12 +32,12 @@ const navItems: NavItem[] = [
 ];
 
 function AdminOverview() {
-  const [spaces, setSpaces] = useState<PagedResult<TeacherSpace> | null>(null);
+  const [spaces, setSpaces] = useState<TeacherSpaceSummary[]>([]);
 
   useEffect(() => {
-    apiRequest<PagedResult<TeacherSpace>>('/api/teacher-spaces?pageNumber=1&pageSize=20')
+    apiRequest<TeacherSpaceSummary[]>('/api/teacher-spaces/browse')
       .then(setSpaces)
-      .catch(() => setSpaces(null));
+      .catch(() => setSpaces([]));
   }, []);
 
   return (
@@ -47,7 +49,7 @@ function AdminOverview() {
           </div>
           <div className="text-xs font-semibold text-slate-500">مساحات المعلمين</div>
           <div className="text-2xl font-extrabold text-slate-900 mt-1">
-            {spaces?.totalCount ?? 0}
+            {spaces.length}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
@@ -68,30 +70,24 @@ function AdminOverview() {
 
       <div className="bg-white rounded-2xl border border-slate-200 p-6">
         <h2 className="text-base font-extrabold text-slate-900 mb-4">أحدث مساحات المعلمين</h2>
-        {spaces && spaces.items.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="text-xs text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 px-3">#</th>
-                  <th className="py-2.5 px-3">الاسم</th>
-                  <th className="py-2.5 px-3">الحالة</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {spaces.items.map((s) => (
-                  <tr key={s.teacherSpaceId}>
-                    <td className="py-3 px-3 font-bold text-slate-600">{s.teacherSpaceId}</td>
-                    <td className="py-3 px-3 font-bold text-slate-900">{s.name}</td>
-                    <td className="py-3 px-3">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">
-                        {s.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {spaces.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {spaces.map((s) => (
+              <article key={s.teacherSpaceId} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="aspect-square bg-gradient-to-bl from-blue-600 to-teal-500 flex items-center justify-center overflow-hidden">
+                  {s.hasTeacherImage ? <img src={`${API_BASE_URL}/api/teacher-spaces/${s.teacherSpaceId}/image`} alt={s.teacherName} className="h-full w-full object-cover" /> : <GraduationCap className="h-16 w-16 text-white" />}
+                </div>
+                <div className="space-y-2 p-4">
+                  <h3 className="truncate font-extrabold text-slate-900">{s.name}</h3>
+                  <p className="text-sm text-slate-600">{s.teacherName}</p>
+                  <p className="min-h-10 text-xs text-slate-500 line-clamp-2">{s.description || 'لم يضف المدرس وصفًا لمساحته بعد.'}</p>
+                  <div className="flex items-center gap-1 text-amber-500" aria-label={`التقييم ${s.averageRating.toFixed(1)} من 5`}>
+                    {[1, 2, 3, 4, 5].map((star) => <Star key={star} className={`h-4 w-4 ${star <= Math.round(s.averageRating) ? 'fill-current' : ''}`} />)}
+                    <span className="mr-1 text-xs font-bold text-slate-600">{s.ratingCount ? `${s.averageRating.toFixed(1)} (${s.ratingCount})` : 'لا توجد تقييمات'}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         ) : (
           <p className="text-sm text-slate-500">لا توجد مساحات معلمين مسجلة بعد.</p>

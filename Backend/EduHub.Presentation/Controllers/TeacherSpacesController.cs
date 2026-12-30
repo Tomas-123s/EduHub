@@ -163,6 +163,29 @@ public class TeacherSpacesController : ControllerBase
         return updated ? NoContent() : NotFound(new { error = "TeacherSpace not found." });
     }
 
+    [HttpPut("{teacherSpaceId:long}/description")]
+    public async Task<IActionResult> UpdateDescription(long teacherSpaceId, [FromBody] UpdateTeacherSpaceDescriptionRequest request, CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureSpaceOwnerOrAdminAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken);
+        bool updated = await _teacherSpaceService.UpdateDescriptionAsync(_connectionFactory, teacherSpaceId, request.Description, cancellationToken);
+        if (updated) _cache.InvalidateSpaces();
+        return updated ? NoContent() : NotFound(new { error = "TeacherSpace not found." });
+    }
+
+    [HttpGet("{teacherSpaceId:long}/rating")]
+    public async Task<ActionResult<byte?>> GetMyRating(long teacherSpaceId, CancellationToken cancellationToken)
+    {
+        return Ok(await _teacherSpaceService.GetStudentRatingAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), cancellationToken));
+    }
+
+    [HttpPost("{teacherSpaceId:long}/rating")]
+    public async Task<IActionResult> Rate(long teacherSpaceId, [FromBody] RateTeacherSpaceRequest request, CancellationToken cancellationToken)
+    {
+        await _teacherSpaceService.RateAsync(_connectionFactory, teacherSpaceId, User.GetPersonId(), request.Rating, cancellationToken);
+        _cache.InvalidateSpaces();
+        return NoContent();
+    }
+
     [HttpGet("{teacherSpaceId:long}/blocking-reasons")]
     public async Task<ActionResult<List<SpaceBlockingReason>>> GetActiveBlockingReasons(
         long teacherSpaceId,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, GraduationCap, Search } from 'lucide-react';
+import { ArrowLeft, GraduationCap, Search, Star } from 'lucide-react';
 import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import type { TeacherSpaceSummary } from '../../types/api';
@@ -117,6 +117,11 @@ export function StudentSpacesPage() {
                   <div className="pt-2 flex items-center justify-between text-xs font-bold text-blue-600">
                     <span>دخول للمساحة</span>
                     <ArrowLeft className="h-3.5 w-3.5 group-hover:-translate-x-0.5 transition-transform" />
+                  </div>
+                  <p className="text-xs text-slate-500 line-clamp-2">{sp.description || 'لم يضف المدرس وصفًا لمساحته بعد.'}</p>
+                  <div className="flex items-center gap-1 text-amber-500">
+                    {[1, 2, 3, 4, 5].map((star) => <Star key={star} className={`h-3.5 w-3.5 ${star <= Math.round(sp.averageRating) ? 'fill-current' : ''}`} />)}
+                    <span className="mr-1 text-xs text-slate-600">{sp.ratingCount ? `${sp.averageRating.toFixed(1)} (${sp.ratingCount})` : 'لا توجد تقييمات بعد'}</span>
                   </div>
                 </div>
               </Link>
