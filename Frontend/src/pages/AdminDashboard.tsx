@@ -10,10 +10,11 @@ import {
   Wallet,
   GraduationCap,
 } from 'lucide-react';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
 import { ProfilePage } from './ProfilePage';
 import { AdminSpacesPage } from './admin/AdminSpacesPage';
+import { AdminSpaceDetailsPage } from './admin/AdminSpaceDetailsPage';
 import { AdminRolesPage } from './admin/AdminRolesPage';
 import { AdminAcademicPage } from './admin/AdminAcademicPage';
 import { AdminUsageFeesPage } from './admin/AdminUsageFeesPage';
@@ -73,7 +74,7 @@ function AdminOverview() {
         {spaces.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {spaces.map((s) => (
-              <article key={s.teacherSpaceId} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              <Link to={`/admin/spaces/${s.teacherSpaceId}`} key={s.teacherSpaceId} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:border-blue-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
                 <div className="aspect-square bg-gradient-to-bl from-blue-600 to-teal-500 flex items-center justify-center overflow-hidden">
                   {s.hasTeacherImage ? <img src={`${API_BASE_URL}/api/teacher-spaces/${s.teacherSpaceId}/image`} alt={s.teacherName} className="h-full w-full object-cover" /> : <GraduationCap className="h-16 w-16 text-white" />}
                 </div>
@@ -86,7 +87,7 @@ function AdminOverview() {
                     <span className="mr-1 text-xs font-bold text-slate-600">{s.ratingCount ? `${s.averageRating.toFixed(1)} (${s.ratingCount})` : 'لا توجد تقييمات'}</span>
                   </div>
                 </div>
-              </article>
+              </Link>
             ))}
           </div>
         ) : (
@@ -103,6 +104,7 @@ export function AdminDashboard() {
       <Routes>
         <Route index element={<AdminOverview />} />
         <Route path="spaces" element={<AdminSpacesPage />} />
+        <Route path="spaces/:teacherSpaceId" element={<AdminSpaceDetailsPage />} />
         <Route path="fees" element={<AdminUsageFeesPage />} />
         <Route path="preservation" element={<AdminPreservationPage />} />
         <Route path="academic" element={<AdminAcademicPage />} />

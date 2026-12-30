@@ -44,6 +44,7 @@ builder.Services.AddScoped<StudyYearService>();
 builder.Services.AddScoped<AcademicYearService>();
 builder.Services.AddScoped<StudentPromotionService>();
 builder.Services.AddScoped<TeacherSpaceService>();
+builder.Services.AddScoped<TeacherTeachingProfileService>();
 builder.Services.AddScoped<SpaceMembershipService>();
 builder.Services.AddScoped<SpaceBlockingService>();
 builder.Services.AddScoped<TeacherPlanService>();

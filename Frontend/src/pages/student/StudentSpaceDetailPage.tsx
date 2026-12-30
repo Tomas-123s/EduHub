@@ -255,8 +255,12 @@ export function StudentSpaceDetailPage() {
             {courses.map((c) => (
               <div
                 key={c.courseId}
-                className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+                className="overflow-hidden bg-white rounded-2xl border border-slate-200"
               >
+                <div className="aspect-square w-full overflow-hidden bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
+                  {c.hasImage ? <img src={`${API_BASE_URL}/api/courses/${c.courseId}/image`} alt={c.title} className="h-full w-full object-cover" /> : <BookOpen className="h-16 w-16 text-white" />}
+                </div>
+                <div className="space-y-3 p-5">
                 <div className="flex items-start justify-between gap-2">
                   <h4 className="font-extrabold text-slate-900">{c.title}</h4>
                   <StatusBadge status="Active" />
@@ -272,6 +276,7 @@ export function StudentSpaceDetailPage() {
                 >
                   تسجيل ({enrollMode === 'Online' ? 'أونلاين' : 'أوفلاين'})
                 </button>
+                </div>
               </div>
             ))}
           </div>

@@ -124,6 +124,14 @@ public class TeacherSpacesController : ControllerBase
         return space is null ? NotFound(new { error = "TeacherSpace not found." }) : Ok(space);
     }
 
+    [HttpGet("{teacherSpaceId:long}/admin-overview")]
+    public async Task<ActionResult<TeacherSpaceAdminOverview>> GetAdminOverview(long teacherSpaceId, CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsurePlatformAdminAsync(_connectionFactory, User.GetPersonId(), cancellationToken);
+        TeacherSpaceAdminOverview? overview = await _teacherSpaceService.GetAdminOverviewAsync(_connectionFactory, teacherSpaceId, cancellationToken);
+        return overview is null ? NotFound(new { error = "TeacherSpace not found." }) : Ok(overview);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(
         [FromBody] CreateTeacherSpaceRequest request,

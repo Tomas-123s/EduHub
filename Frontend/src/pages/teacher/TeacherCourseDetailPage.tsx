@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Loader2, Plus, Trash2, Video as VideoIcon } from 'lucide-react';
-import { apiRequest, ApiError } from '../../api/client';
+import { ArrowRight, BookOpen, Loader2, Plus, Trash2, Video as VideoIcon } from 'lucide-react';
+import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import type { CourseSection, Lesson, Video } from '../../types/api';
@@ -17,6 +17,10 @@ export function TeacherCourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [courseImageFile, setCourseImageFile] = useState<File | null>(null);
+  const [courseImageVersion, setCourseImageVersion] = useState(0);
+  const [courseImageMissing, setCourseImageMissing] = useState(false);
+  const [uploadingCourseImage, setUploadingCourseImage] = useState(false);
 
   const [sectionTitle, setSectionTitle] = useState('');
   const [sectionOrder, setSectionOrder] = useState('1');
@@ -187,6 +191,27 @@ export function TeacherCourseDetailPage() {
     }
   }
 
+  async function handleUploadCourseImage(e: FormEvent) {
+    e.preventDefault();
+    if (!courseImageFile) return;
+    setUploadingCourseImage(true);
+    setError('');
+    setSuccess('');
+    const body = new FormData();
+    body.append('file', courseImageFile);
+    try {
+      await apiRequest<void>(`/api/courses/${numericCourseId}/image`, { method: 'PUT', body });
+      setCourseImageFile(null);
+      setCourseImageMissing(false);
+      setCourseImageVersion((version) => version + 1);
+      setSuccess('تم حفظ صورة الكورس.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر رفع صورة الكورس.');
+    } finally {
+      setUploadingCourseImage(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16 text-slate-500 gap-2">
@@ -243,6 +268,20 @@ export function TeacherCourseDetailPage() {
 
       <AlertBanner type="error" message={error} />
       <AlertBanner type="success" message={success} />
+
+      <form onSubmit={handleUploadCourseImage} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-[180px_1fr] sm:items-center">
+        <div className="relative aspect-square overflow-hidden rounded-xl bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
+          {!courseImageMissing && <img src={`${API_BASE_URL}/api/courses/${numericCourseId}/image?v=${courseImageVersion}`} alt="صورة الكورس" className="absolute inset-0 h-full w-full object-cover" onError={() => setCourseImageMissing(true)} />}
+          {courseImageMissing && <BookOpen className="h-14 w-14 text-white" />}
+        </div>
+        <div className="space-y-3">
+          <div><h3 className="font-extrabold text-slate-900">صورة الكورس</h3><p className="mt-1 text-xs text-slate-500">ارفع صورة JPEG أو PNG، وستظهر كبطاقة مربعة للطلاب.</p></div>
+          <input type="file" accept="image/jpeg,image/png" onChange={(event) => setCourseImageFile(event.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          <button type="submit" disabled={!courseImageFile || uploadingCourseImage} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60">
+            {uploadingCourseImage ? 'جارٍ الرفع...' : 'حفظ صورة الكورس'}
+          </button>
+        </div>
+      </form>
 
       <form
         onSubmit={handleAddSection}

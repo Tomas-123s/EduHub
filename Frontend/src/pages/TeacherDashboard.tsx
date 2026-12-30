@@ -33,6 +33,7 @@ import type {
   StudyYear,
   TeacherPost,
   TeacherSpace,
+  TeacherTeachingProfile,
 } from '../types/api';
 
 const navItems: NavItem[] = [
@@ -105,6 +106,32 @@ function TeacherOverview({
   const [description, setDescription] = useState(space?.description ?? '');
   const [descriptionSaving, setDescriptionSaving] = useState(false);
   const [descriptionMsg, setDescriptionMsg] = useState('');
+  const [teachingProfile, setTeachingProfile] = useState<TeacherTeachingProfile | null>(null);
+  const [teachingProfileSaving, setTeachingProfileSaving] = useState(false);
+  const [teachingProfileMsg, setTeachingProfileMsg] = useState('');
+
+  useEffect(() => {
+    apiRequest<TeacherTeachingProfile>('/api/teacher-profile/me/teaching-profile')
+      .then(setTeachingProfile)
+      .catch(() => setTeachingProfile(null));
+  }, []);
+
+  async function handleSaveTeachingProfile(subjectName: string, stages: TeacherTeachingProfile['stages']) {
+    setTeachingProfileSaving(true);
+    setTeachingProfileMsg('');
+    try {
+      await apiRequest<void>('/api/teacher-profile/me/teaching-profile', {
+        method: 'PUT',
+        body: JSON.stringify({ subjectName, stages }),
+      });
+      setTeachingProfile({ personId: account?.personId ?? 0, subjectName, stages, isConfigured: true });
+      setTeachingProfileMsg('تم حفظ المادة والمراحل.');
+    } catch (err) {
+      setTeachingProfileMsg(err instanceof ApiError ? err.message : 'تعذر حفظ بيانات التدريس.');
+    } finally {
+      setTeachingProfileSaving(false);
+    }
+  }
 
   useEffect(() => setDescription(space?.description ?? ''), [space?.teacherSpaceId, space?.description]);
 
@@ -155,6 +182,8 @@ function TeacherOverview({
 
   if (!space) {
     return (
+      <div className="space-y-6">
+      <TeacherTeachingProfileForm profile={teachingProfile} saving={teachingProfileSaving} message={teachingProfileMsg} onSave={handleSaveTeachingProfile} />
       <div className="max-w-lg bg-white rounded-2xl border border-slate-200 p-6 sm:p-8">
         <h2 className="text-xl font-extrabold text-slate-900 mb-1.5">أنشئ مساحتك التعليمية</h2>
         <p className="text-sm text-slate-500 mb-5">
@@ -177,13 +206,15 @@ function TeacherOverview({
           />
           <button
             type="submit"
-            disabled={creating}
+            disabled={creating || !teachingProfile?.isConfigured}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 text-white px-5 py-2.5 text-sm font-bold hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
           >
             {creating && <Loader2 className="h-4 w-4 animate-spin" />}
             إنشاء المساحة
           </button>
         </form>
+        {!teachingProfile?.isConfigured && <p className="mt-3 text-xs font-semibold text-amber-700">حدد المادة والمرحلة التي تدرّسها أولًا.</p>}
+      </div>
       </div>
     );
   }
@@ -258,6 +289,7 @@ function TeacherOverview({
 
   return (
     <div className="space-y-6">
+      <TeacherTeachingProfileForm profile={teachingProfile} saving={teachingProfileSaving} message={teachingProfileMsg} onSave={handleSaveTeachingProfile} />
       <div className="rounded-2xl bg-gradient-to-l from-blue-600 to-teal-600 text-white p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="h-20 w-20 rounded-2xl overflow-hidden bg-white/15 border border-white/30 flex items-center justify-center shrink-0">
@@ -338,9 +370,48 @@ function TeacherOverview({
   );
 }
 
+function TeacherTeachingProfileForm({
+  profile,
+  saving,
+  message,
+  onSave,
+}: {
+  profile: TeacherTeachingProfile | null;
+  saving: boolean;
+  message: string;
+  onSave: (subjectName: string, stages: TeacherTeachingProfile['stages']) => Promise<void>;
+}) {
+  const [subjectName, setSubjectName] = useState(profile?.subjectName ?? '');
+  const [stages, setStages] = useState<TeacherTeachingProfile['stages']>(profile?.stages ?? []);
+
+  useEffect(() => {
+    setSubjectName(profile?.subjectName ?? '');
+    setStages(profile?.stages ?? []);
+  }, [profile?.personId, profile?.subjectName, profile?.stages.join('|')]);
+
+  const choices: { value: TeacherTeachingProfile['stages'][number]; label: string }[] = [
+    { value: 'Primary', label: 'ابتدائي' },
+    { value: 'Preparatory', label: 'إعدادي' },
+    { value: 'Secondary', label: 'ثانوي' },
+  ];
+
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); void onSave(subjectName.trim(), stages); }} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+      <div><h2 className="text-lg font-extrabold text-slate-900">المادة والمراحل الدراسية</h2><p className="mt-1 text-xs text-slate-500">كل مدرس يحدد مادة واحدة، ويمكنه اختيار أكثر من مرحلة.</p></div>
+      <label className="block space-y-1.5"><span className="text-sm font-bold text-slate-700">المادة</span><input required maxLength={100} value={subjectName} onChange={(event) => setSubjectName(event.target.value)} placeholder="مثال: الرياضيات" className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600" /></label>
+      <fieldset className="space-y-2"><legend className="text-sm font-bold text-slate-700">المراحل التي تدرّسها</legend><div className="flex flex-wrap gap-2">{choices.map((choice) => {
+        const checked = stages.includes(choice.value);
+        return <label key={choice.value} className={`cursor-pointer rounded-xl border px-4 py-2 text-sm font-bold ${checked ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600'}`}><input type="checkbox" className="ml-2 accent-blue-600" checked={checked} onChange={() => setStages((current) => checked ? current.filter((item) => item !== choice.value) : [...current, choice.value])} />{choice.label}</label>;
+      })}</div></fieldset>
+      <div className="flex flex-wrap items-center gap-3"><button type="submit" disabled={saving || !subjectName.trim() || stages.length === 0} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'جارٍ الحفظ...' : 'حفظ بيانات التدريس'}</button>{message && <span className="text-xs font-bold text-teal-700">{message}</span>}</div>
+    </form>
+  );
+}
+
 function TeacherCoursesPage({ space, loading }: { space: TeacherSpace | null; loading: boolean }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [studyYears, setStudyYears] = useState<StudyYear[]>([]);
+  const [teachingStages, setTeachingStages] = useState<TeacherTeachingProfile['stages']>([]);
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('0');
   const [selectedYears, setSelectedYears] = useState<number[]>([]);
@@ -355,12 +426,17 @@ function TeacherCoursesPage({ space, loading }: { space: TeacherSpace | null; lo
   }, []);
 
   useEffect(() => {
-    apiRequest<StudyYear[]>('/api/study-years', { skipAuth: true })
-      .then((data) => {
+    Promise.all([
+      apiRequest<StudyYear[]>('/api/study-years', { skipAuth: true }),
+      apiRequest<TeacherTeachingProfile>('/api/teacher-profile/me/teaching-profile'),
+    ])
+      .then(([data, profile]) => {
         setStudyYears(data);
-        if (data.length > 0) setSelectedYears([data[0].studyYearId]);
+        setTeachingStages(profile.stages);
+        const allowed = data.filter((year) => profile.stages.includes(year.stage as TeacherTeachingProfile['stages'][number]));
+        if (allowed.length > 0) setSelectedYears([allowed[0].studyYearId]);
       })
-      .catch(() => setStudyYears([]));
+      .catch(() => { setStudyYears([]); setTeachingStages([]); });
   }, []);
 
   useEffect(() => {
@@ -442,7 +518,7 @@ function TeacherCoursesPage({ space, loading }: { space: TeacherSpace | null; lo
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          {studyYears.map((y) => {
+          {studyYears.filter((year) => teachingStages.includes(year.stage as TeacherTeachingProfile['stages'][number])).map((y) => {
             const active = selectedYears.includes(y.studyYearId);
             return (
               <button
@@ -483,8 +559,11 @@ function TeacherCoursesPage({ space, loading }: { space: TeacherSpace | null; lo
           <Link
             key={course.courseId}
             to={`/teacher/courses/${course.courseId}`}
-            className="bg-white rounded-2xl border border-slate-200 p-5 hover:border-blue-300 hover:shadow-sm transition-all block"
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 hover:border-blue-300 hover:shadow-sm transition-all block"
           >
+            <div className="-mx-4 -mt-4 mb-4 aspect-square overflow-hidden bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
+              {course.hasImage ? <img src={`${API_BASE_URL}/api/courses/${course.courseId}/image`} alt={course.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform" /> : <BookOpen className="h-16 w-16 text-white" />}
+            </div>
             <div className="flex items-start justify-between gap-2 mb-2">
               <h3 className="font-extrabold text-slate-900">{course.title}</h3>
               <span

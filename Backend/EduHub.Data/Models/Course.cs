@@ -28,6 +28,8 @@ public class Course
 
     public DateTime? DeletedAt { get; set; }
 
+    public bool HasImage { get; set; }
+
     /// <summary>
     /// Returns all rows from dbo.Courses ordered by primary key.
     /// </summary>
@@ -59,7 +61,8 @@ public class Course
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt
+            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt,
+                   CASE WHEN CourseImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasImage
             FROM dbo.Courses
             ORDER BY CourseId;";
 
@@ -108,7 +111,8 @@ public class Course
         long courseId, CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt
+            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt,
+                   CASE WHEN CourseImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasImage
             FROM dbo.Courses
             WHERE CourseId = @CourseId;";
 
@@ -293,7 +297,8 @@ public class Course
         CancellationToken cancellationToken = default)
     {
         const string sql = @"
-            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt
+            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt,
+                   CASE WHEN CourseImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasImage
             FROM dbo.Courses
             WHERE TeacherSpaceId = @TeacherSpaceId
             ORDER BY CourseId;";
@@ -324,7 +329,8 @@ public class Course
         ArgumentNullException.ThrowIfNull(transaction);
 
         const string sql = @"
-            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt
+            SELECT CourseId, TeacherSpaceId, Title, Description, OriginalPrice, IsPublished, CreatedAt, UpdatedAt, IsDeleted, DeletedAt,
+                   CASE WHEN CourseImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasImage
             FROM dbo.Courses
             WHERE TeacherSpaceId = @TeacherSpaceId
             ORDER BY CourseId;";
@@ -376,7 +382,8 @@ public class Course
               ));";
 
         const string pageSql = @"
-            SELECT c.CourseId, c.TeacherSpaceId, c.Title, c.Description, c.OriginalPrice, c.IsPublished, c.CreatedAt, c.UpdatedAt, c.IsDeleted, c.DeletedAt
+            SELECT c.CourseId, c.TeacherSpaceId, c.Title, c.Description, c.OriginalPrice, c.IsPublished, c.CreatedAt, c.UpdatedAt, c.IsDeleted, c.DeletedAt,
+                   CASE WHEN c.CourseImageData IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS HasImage
             FROM dbo.Courses c
             WHERE c.TeacherSpaceId = @TeacherSpaceId
               AND c.IsDeleted = 0
@@ -419,6 +426,32 @@ public class Course
         return (items, totalCount);
     }
 
+    public static async Task<bool> UpdateImageAsync(DatabaseConnectionFactory connectionFactory, long courseId, byte[] imageData, string contentType, CancellationToken cancellationToken = default)
+    {
+        const string sql = @"UPDATE dbo.Courses SET CourseImageData = @ImageData, CourseImageContentType = @ContentType, UpdatedAt = SYSUTCDATETIME() WHERE CourseId = @CourseId AND IsDeleted = 0;";
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@CourseId", SqlDbType.BigInt).Value = courseId;
+        SqlParameter image = command.Parameters.Add("@ImageData", SqlDbType.VarBinary, -1);
+        image.Value = imageData;
+        command.Parameters.Add("@ContentType", SqlDbType.NVarChar, 100).Value = contentType;
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
+    public static async Task<(byte[] Data, string ContentType)?> GetImageAsync(DatabaseConnectionFactory connectionFactory, long courseId, CancellationToken cancellationToken = default)
+    {
+        const string sql = @"SELECT CourseImageData, CourseImageContentType FROM dbo.Courses WHERE CourseId = @CourseId AND IsDeleted = 0 AND CourseImageData IS NOT NULL;";
+        await using SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using SqlCommand command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@CourseId", SqlDbType.BigInt).Value = courseId;
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? ((byte[])reader.GetValue(0), reader.GetString(1))
+            : null;
+    }
+
     private static Course MapCourse(SqlDataReader reader)
     {
         return new Course
@@ -433,6 +466,7 @@ public class Course
             UpdatedAt = reader.GetDateTime(7),
             IsDeleted = reader.GetBoolean(8),
             DeletedAt = reader.IsDBNull(9) ? null : reader.GetDateTime(9),
+            HasImage = reader.FieldCount > 10 && reader.GetBoolean(10),
         };
     }
 

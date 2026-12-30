@@ -83,6 +83,13 @@ export interface TeacherSpace {
   updatedAt: string;
 }
 
+export interface TeacherTeachingProfile {
+  personId: number;
+  subjectName: string | null;
+  stages: ('Primary' | 'Preparatory' | 'Secondary')[];
+  isConfigured: boolean;
+}
+
 export interface TeacherSpaceSummary {
   teacherSpaceId: number;
   teacherPersonId: number;
@@ -147,8 +154,38 @@ export interface Course {
   originalPrice: number;
   isPublished: boolean;
   isDeleted: boolean;
+  hasImage: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TeacherSpaceAdminOverview {
+  teacherSpaceId: number;
+  spaceName: string;
+  teacherName: string;
+  description: string | null;
+  status: string;
+  hasTeacherImage: boolean;
+  averageRating: number;
+  ratingCount: number;
+  activeStudentMembers: number;
+  activeOnlineEnrollments: number;
+  activeOfflineEnrollments: number;
+  courseCount: number;
+  publishedCourseCount: number;
+  unbilledVideoFeesAmount: number;
+  outstandingUsageStatementCount: number;
+  outstandingUsageStatementAmount: number;
+}
+
+export interface TeacherUsageStatement {
+  teacherUsageStatementId: number;
+  teacherSpaceIdSnapshot: number;
+  billingYear: number;
+  billingMonth: number;
+  totalVideoFeeAmount: number;
+  status: string;
+  generatedAt: string;
 }
 
 export interface CourseSection {

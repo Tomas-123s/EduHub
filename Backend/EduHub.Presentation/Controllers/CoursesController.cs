@@ -73,6 +73,26 @@ public class CoursesController : ControllerBase
             cancellationToken));
     }
 
+    [HttpGet("{courseId:long}/image")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetCourseImage(long courseId, CancellationToken cancellationToken)
+    {
+        var image = await _courseService.GetImageAsync(_connectionFactory, courseId, cancellationToken);
+        if (image is null) return NotFound();
+        Response.Headers.CacheControl = "public, max-age=300";
+        return File(image.Value.Data, image.Value.ContentType);
+    }
+
+    [HttpPut("{courseId:long}/image")]
+    [RequestSizeLimit(ReceiptImageProcessor.MaxInputBytes + 1024 * 1024)]
+    public async Task<IActionResult> UploadCourseImage(long courseId, IFormFile file, CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureCourseAccessAsync(_connectionFactory, courseId, User.GetPersonId(), SpacePermissions.CoursesManage, cancellationToken);
+        byte[] bytes = await FormFileHelper.ReadBytesAsync(file, ReceiptImageProcessor.MaxInputBytes, cancellationToken);
+        bool updated = await _courseService.UpdateImageAsync(_connectionFactory, courseId, bytes, file.ContentType, file.FileName, cancellationToken);
+        return updated ? NoContent() : NotFound(new { error = "Course not found." });
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(
         [FromBody] CreateCourseRequest request,

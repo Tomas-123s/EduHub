@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
-import type { PagedResult, SpaceBlockingReason, TeacherSpace } from '../../types/api';
+import type { Course, PagedResult, SpaceBlockingReason, TeacherSpace, TeacherSpaceAdminOverview, TeacherUsageStatement } from '../../types/api';
 
 export function AdminSpacesPage() {
+  const [searchParams] = useSearchParams();
+  const requestedSpaceId = Number(searchParams.get('spaceId'));
   const [spaces, setSpaces] = useState<PagedResult<TeacherSpace> | null>(null);
   const [spaceSearch, setSpaceSearch] = useState('');
   const [selectedSpaceId, setSelectedSpaceId] = useState<number | null>(null);
@@ -23,6 +26,11 @@ export function AdminSpacesPage() {
   const [teacherInviteLink, setTeacherInviteLink] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [spaceOverview, setSpaceOverview] = useState<TeacherSpaceAdminOverview | null>(null);
+  const [spaceCourses, setSpaceCourses] = useState<Course[]>([]);
+  const [usageStatements, setUsageStatements] = useState<TeacherUsageStatement[]>([]);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState('');
 
   const loadSpaces = useCallback(async (search: string) => {
     try {
@@ -44,11 +52,23 @@ export function AdminSpacesPage() {
 
   async function handleSelect(spaceId: number) {
     setSelectedSpaceId(spaceId);
-    const [reasonResult, accountResult] = await Promise.allSettled([
+    setOverviewLoading(true);
+    setOverviewError('');
+    const [reasonResult, accountResult, overviewResult, coursesResult, statementsResult] = await Promise.allSettled([
       apiRequest<SpaceBlockingReason[]>(`/api/teacher-spaces/${spaceId}/blocking-reasons`),
       apiRequest<{ merchantAccountId: string; isActive: boolean }>(`/api/admin/teacher-spaces/${spaceId}/payment-account`),
+      apiRequest<TeacherSpaceAdminOverview>(`/api/teacher-spaces/${spaceId}/admin-overview`),
+      apiRequest<PagedResult<Course>>(`/api/teacher-spaces/${spaceId}/courses?pageNumber=1&pageSize=100`),
+      apiRequest<TeacherUsageStatement[]>(`/api/teacher-spaces/${spaceId}/usage-statements`),
     ]);
     setReasons(reasonResult.status === 'fulfilled' ? reasonResult.value : []);
+    setSpaceOverview(overviewResult.status === 'fulfilled' ? overviewResult.value : null);
+    setSpaceCourses(coursesResult.status === 'fulfilled' ? coursesResult.value.items : []);
+    setUsageStatements(statementsResult.status === 'fulfilled' ? statementsResult.value : []);
+    if (overviewResult.status === 'rejected' || coursesResult.status === 'rejected' || statementsResult.status === 'rejected') {
+      setOverviewError('تعذر تحميل بعض بيانات المساحة. تحقق من اتصال الـ API وصلاحيات المدير.');
+    }
+    setOverviewLoading(false);
     if (accountResult.status === 'fulfilled') {
       setPaymobMerchantId(accountResult.value.merchantAccountId);
       setPaymobAccountActive(accountResult.value.isActive);
@@ -57,6 +77,12 @@ export function AdminSpacesPage() {
       setPaymobAccountActive(true);
     }
   }
+
+  useEffect(() => {
+    if (Number.isSafeInteger(requestedSpaceId) && requestedSpaceId > 0 && selectedSpaceId !== requestedSpaceId) {
+      void handleSelect(requestedSpaceId);
+    }
+  }, [requestedSpaceId, selectedSpaceId]);
 
   async function handleSavePaymobAccount(e: FormEvent) {
     e.preventDefault();
@@ -302,6 +328,9 @@ export function AdminSpacesPage() {
                     <StatusBadge status={s.status} />
                   </td>
                   <td className="py-3 px-3">
+                    <Link to={`/admin/spaces/${s.teacherSpaceId}`} className="ml-3 text-xs font-bold text-blue-600 hover:underline">
+                      فتح المساحة
+                    </Link>
                     <button
                       type="button"
                       onClick={() => void handleSelect(s.teacherSpaceId)}
@@ -319,6 +348,43 @@ export function AdminSpacesPage() {
 
       {selectedSpaceId && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">ملخص المساحة #{selectedSpaceId}</h2>
+              <p className="mt-1 text-xs text-slate-500">الأعداد للعضويات والتسجيلات النشطة. المستحقات تجمع رسوم الفيديو غير المفوترة وكشوف الفيديو غير المسددة.</p>
+            </div>
+            {overviewError && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{overviewError}</p>}
+            {overviewLoading ? <p className="py-8 text-center text-sm text-slate-500">جارٍ تحميل تفاصيل المساحة...</p> : spaceOverview && <>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                <div className="rounded-xl bg-blue-50 p-4"><div className="text-xs text-slate-600">طلاب المساحة النشطون</div><strong className="mt-1 block text-2xl text-blue-700">{spaceOverview.activeStudentMembers}</strong></div>
+                <div className="rounded-xl bg-emerald-50 p-4"><div className="text-xs text-slate-600">تسجيلات أونلاين نشطة</div><strong className="mt-1 block text-2xl text-emerald-700">{spaceOverview.activeOnlineEnrollments}</strong></div>
+                <div className="rounded-xl bg-amber-50 p-4"><div className="text-xs text-slate-600">تسجيلات أوفلاين نشطة</div><strong className="mt-1 block text-2xl text-amber-700">{spaceOverview.activeOfflineEnrollments}</strong></div>
+                <div className="rounded-xl bg-indigo-50 p-4"><div className="text-xs text-slate-600">الكورسات المنشورة</div><strong className="mt-1 block text-2xl text-indigo-700">{spaceOverview.publishedCourseCount} / {spaceOverview.courseCount}</strong></div>
+                <div className="rounded-xl bg-rose-50 p-4"><div className="text-xs text-slate-600">رسوم فيديو غير مفوترة</div><strong className="mt-1 block text-lg text-rose-700">{spaceOverview.unbilledVideoFeesAmount.toFixed(2)} ج.م</strong></div>
+                <div className="rounded-xl bg-rose-50 p-4"><div className="text-xs text-slate-600">كشوف فيديو غير مسددة</div><strong className="mt-1 block text-lg text-rose-700">{spaceOverview.outstandingUsageStatementAmount.toFixed(2)} ج.م</strong><span className="text-xs text-slate-500">{spaceOverview.outstandingUsageStatementCount} كشف</span></div>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-extrabold text-rose-800">
+                إجمالي رسوم الفيديو المستحقة أو غير المفوترة: {(spaceOverview.unbilledVideoFeesAmount + spaceOverview.outstandingUsageStatementAmount).toFixed(2)} جنيه
+              </div>
+            </>}
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div>
+                <h3 className="mb-3 font-extrabold text-slate-900">كورسات المساحة ({spaceCourses.length})</h3>
+                {spaceCourses.length ? <div className="space-y-2">{spaceCourses.map((course) => <div key={course.courseId} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
+                  <div className="min-w-0"><div className="truncate text-sm font-bold text-slate-800">{course.title}</div><div className="text-xs text-slate-500">#{course.courseId} · {course.isPublished ? 'منشور' : 'مسودة'}</div></div>
+                  <span className="shrink-0 text-sm font-bold text-blue-700">{course.originalPrice.toFixed(2)} ج.م</span>
+                </div>)}</div> : <p className="text-sm text-slate-500">لا توجد كورسات في المساحة.</p>}
+              </div>
+              <div>
+                <h3 className="mb-3 font-extrabold text-slate-900">كشوف رسوم الفيديو</h3>
+                {usageStatements.length ? <div className="space-y-2">{usageStatements.map((statement) => <div key={statement.teacherUsageStatementId} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-sm">
+                  <div><div className="font-bold text-slate-800">كشف {statement.billingMonth}/{statement.billingYear}</div><div className="text-xs text-slate-500">الحالة: {statement.status}</div></div>
+                  <span className="font-bold text-slate-700">{statement.totalVideoFeeAmount.toFixed(2)} ج.م</span>
+                </div>)}</div> : <p className="text-sm text-slate-500">لا توجد كشوف رسوم فيديو بعد.</p>}
+              </div>
+            </div>
+          </section>
+
           <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
             <h3 className="text-base font-extrabold text-slate-900">
               أسباب حظر المساحة #{selectedSpaceId}

@@ -80,6 +80,12 @@ public class TeacherSpaceService
         return await TeacherSpace.BrowseActiveAsync(connectionFactory, search, cancellationToken);
     }
 
+    public async Task<TeacherSpaceAdminOverview?> GetAdminOverviewAsync(DatabaseConnectionFactory connectionFactory, long teacherSpaceId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        return await TeacherSpaceAdminOverview.GetAsync(connectionFactory, teacherSpaceId, cancellationToken);
+    }
+
     public async Task<bool> UpdateTeacherImageAsync(
         DatabaseConnectionFactory connectionFactory,
         long teacherSpaceId,

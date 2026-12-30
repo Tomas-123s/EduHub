@@ -74,3 +74,5 @@ public record CreatePreservationRecordRequest(long TeacherSpaceId, long Academic
 public record UpdateTeacherSpaceDescriptionRequest(string? Description);
 
 public record RateTeacherSpaceRequest(byte Rating);
+
+public record SaveTeacherTeachingProfileRequest(string SubjectName, List<string> Stages);
