@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   Archive,
   Building2,
   Calendar,
@@ -19,6 +20,7 @@ import { AdminRolesPage } from './admin/AdminRolesPage';
 import { AdminAcademicPage } from './admin/AdminAcademicPage';
 import { AdminUsageFeesPage } from './admin/AdminUsageFeesPage';
 import { AdminPreservationPage } from './admin/AdminPreservationPage';
+import { AdminMonitoringPage } from './admin/AdminMonitoringPage';
 import { API_BASE_URL, apiRequest } from '../api/client';
 import type { TeacherSpaceSummary } from '../types/api';
 
@@ -29,6 +31,7 @@ const navItems: NavItem[] = [
   { label: 'الحفظ السنوي', to: '/admin/preservation', icon: <Archive className="h-4 w-4" /> },
   { label: 'السنوات الأكاديمية', to: '/admin/academic', icon: <Calendar className="h-4 w-4" /> },
   { label: 'الأدوار والصلاحيات', to: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
+  { label: 'المراقبة والأحداث', to: '/admin/monitoring', icon: <Activity className="h-4 w-4" /> },
   { label: 'الحساب الشخصي', to: '/admin/profile', icon: <User className="h-4 w-4" /> },
 ];
 
@@ -109,6 +112,7 @@ export function AdminDashboard() {
         <Route path="preservation" element={<AdminPreservationPage />} />
         <Route path="academic" element={<AdminAcademicPage />} />
         <Route path="roles" element={<AdminRolesPage />} />
+        <Route path="monitoring" element={<AdminMonitoringPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Routes>
     </AppShell>

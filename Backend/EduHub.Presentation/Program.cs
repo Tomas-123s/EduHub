@@ -77,11 +77,13 @@ builder.Services.AddScoped<AssessmentAttemptService>();
 builder.Services.AddScoped<TeacherPostService>();
 builder.Services.AddScoped<ReceiptImageCleanupService>();
 
-// Presentation helpers, in-memory cache, adaptive load monitor, login lockout, & background cleanup worker.
+// Presentation helpers, in-memory cache, adaptive load monitor, login lockout, monitoring, auditing, & cleanup worker.
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AppCacheHelper>();
 builder.Services.AddSingleton<AdaptiveLoadMonitor>();
 builder.Services.AddSingleton<LoginLockoutService>();
+builder.Services.AddSingleton<AppMonitoringMetrics>();
+builder.Services.AddSingleton<AuditLogger>();
 builder.Services.AddScoped<ApiAccessHelper>();
 builder.Services.AddHostedService<ReceiptImageCleanupWorker>();
 
@@ -279,6 +281,7 @@ app.Use(async (context, next) =>
         loadMonitor.Exit();
     }
 });
+app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ApiExceptionMiddleware>();
 
 if (!app.Environment.IsDevelopment())
@@ -300,7 +303,37 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", timestampUtc = DateTime.UtcNow }))
+app.MapGet("/health", async (DatabaseConnectionFactory connectionFactory, CancellationToken cancellationToken) =>
+{
+    System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+    try
+    {
+        await using Microsoft.Data.SqlClient.SqlConnection connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using Microsoft.Data.SqlClient.SqlCommand command = new("SELECT 1;", connection);
+        await command.ExecuteScalarAsync(cancellationToken);
+        sw.Stop();
+
+        return Results.Ok(new
+        {
+            status = "ok",
+            database = "connected",
+            dbLatencyMs = sw.ElapsedMilliseconds,
+            timestampUtc = DateTime.UtcNow
+        });
+    }
+    catch
+    {
+        sw.Stop();
+        return Results.Json(new
+        {
+            status = "degraded",
+            database = "unavailable",
+            dbLatencyMs = sw.ElapsedMilliseconds,
+            timestampUtc = DateTime.UtcNow
+        }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
    .AllowAnonymous()
    .DisableRateLimiting();
 

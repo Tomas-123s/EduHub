@@ -27,6 +27,7 @@ public class AuthController : ControllerBase
     private readonly ApiAccessHelper _accessHelper;
     private readonly TeacherTeachingProfileService _teachingProfileService;
     private readonly LoginLockoutService _loginLockoutService;
+    private readonly AuditLogger _auditLogger;
 
     public AuthController(
         DatabaseConnectionFactory connectionFactory,
@@ -41,7 +42,8 @@ public class AuthController : ControllerBase
         IOptions<JwtSettings> jwtOptions,
         ApiAccessHelper accessHelper,
         TeacherTeachingProfileService teachingProfileService,
-        LoginLockoutService loginLockoutService)
+        LoginLockoutService loginLockoutService,
+        AuditLogger auditLogger)
     {
         _connectionFactory = connectionFactory;
         _accountService = accountService;
@@ -56,6 +58,7 @@ public class AuthController : ControllerBase
         _accessHelper = accessHelper;
         _teachingProfileService = teachingProfileService;
         _loginLockoutService = loginLockoutService;
+        _auditLogger = auditLogger;
     }
 
     [HttpPost("register")]
@@ -107,6 +110,8 @@ public class AuthController : ControllerBase
             "كود تفعيل حسابك في EduHub",
             $"مرحبًا بك في EduHub!\n\nكود تفعيل حسابك هو: {code}\n\nالكود صالح لمدة 10 دقائق.",
             cancellationToken);
+
+        await _auditLogger.LogAsync(HttpContext, "register_student", "succeeded", account.PersonId.ToString(), normalizedEmail);
 
         return StatusCode(
             StatusCodes.Status201Created,
@@ -298,6 +303,7 @@ public class AuthController : ControllerBase
             cancellationToken);
 
         _loginLockoutService.Reset(account.LoginPhone);
+        await _auditLogger.LogAsync(HttpContext, "password_reset", "succeeded", account.PersonId.ToString(), normalizedEmail);
 
         return Ok(new { message = "تم تغيير كلمة المرور بنجاح. يمكنك تسجيل الدخول الآن." });
     }
@@ -332,6 +338,13 @@ public class AuthController : ControllerBase
             request.Stages,
             cancellationToken);
 
+        await _auditLogger.LogAsync(
+            HttpContext,
+            "admin_created_teacher",
+            "succeeded",
+            target: $"person:{account.PersonId}",
+            details: $"subject={request.SubjectName}");
+
         return StatusCode(StatusCodes.Status201Created, await ToAccountResponseAsync(account, cancellationToken));
     }
 
@@ -344,6 +357,7 @@ public class AuthController : ControllerBase
     {
         if (_loginLockoutService.IsLockedOut(request.Phone))
         {
+            await _auditLogger.LogAsync(HttpContext, "login", "locked_out", target: request.Phone?.Trim());
             return StatusCode(
                 StatusCodes.Status429TooManyRequests,
                 new { error = "تم إيقاف محاولات الدخول مؤقتًا لهذا الحساب. حاول مرة أخرى بعد قليل." });
@@ -358,6 +372,12 @@ public class AuthController : ControllerBase
         if (account is null)
         {
             bool lockedNow = _loginLockoutService.RecordFailure(request.Phone);
+            await _auditLogger.LogAsync(
+                HttpContext,
+                "login",
+                lockedNow ? "locked_out" : "failed",
+                target: request.Phone?.Trim());
+
             if (lockedNow)
             {
                 return StatusCode(
@@ -369,6 +389,7 @@ public class AuthController : ControllerBase
         }
 
         _loginLockoutService.Reset(request.Phone);
+        await _auditLogger.LogAsync(HttpContext, "login", "succeeded", actorPersonId: account.PersonId.ToString(), target: account.LoginPhone);
 
         List<Role> globalRoles = await _roleManagementService.GetGlobalRolesForAccountAsync(
             _connectionFactory,

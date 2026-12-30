@@ -33,8 +33,13 @@ public class ApiExceptionMiddleware
             (int statusCode, string message) = MapException(exception);
             if (statusCode == StatusCodes.Status500InternalServerError)
             {
-                _logger.LogError(exception, "Unhandled exception while processing {Method} {Path}",
-                    context.Request.Method, context.Request.Path);
+                string correlationId = context.Items.TryGetValue(RequestLoggingMiddleware.CorrelationIdItemKey, out object? value)
+                    ? value?.ToString() ?? context.TraceIdentifier
+                    : context.TraceIdentifier;
+
+                _logger.LogError(exception,
+                    "Unhandled exception while processing {Method} {Path} (CorrelationId={CorrelationId})",
+                    context.Request.Method, context.Request.Path, correlationId);
             }
 
             context.Response.Clear();
