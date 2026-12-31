@@ -11,6 +11,7 @@ import { AcceptInvitePage } from './pages/AcceptInvitePage';
 import { StudentDashboard } from './pages/StudentDashboard';
 import { TeacherDashboard } from './pages/TeacherDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { VideoPlayerPreviewPage } from './pages/VideoPlayerPreviewPage';
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
             <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
+            <Route path="/preview/video-player" element={<VideoPlayerPreviewPage />} />
 
             <Route
               path="/student/*"

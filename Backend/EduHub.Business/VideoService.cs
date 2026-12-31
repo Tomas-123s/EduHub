@@ -308,6 +308,27 @@ public class VideoService
             enrollment.EndedAt is null);
     }
 
+    /// <summary>
+    /// Validates student access and consumes one of the student's three video starts.
+    /// A null result means the student has already used all starts.
+    /// </summary>
+    public async Task<int?> StartVideoAsync(
+        DatabaseConnectionFactory connectionFactory,
+        long studentPersonId,
+        long videoId,
+        CancellationToken cancellationToken = default)
+    {
+        bool allowed = await CanPlayVideoAsync(
+            connectionFactory, studentPersonId, videoId, DateTime.UtcNow, cancellationToken);
+        if (!allowed)
+        {
+            throw new UnauthorizedAccessException("لا تملك صلاحية مشاهدة هذا الفيديو.");
+        }
+
+        return await VideoPlaybackAttempt.TryRecordStartAsync(
+            connectionFactory, videoId, studentPersonId, cancellationToken);
+    }
+
     public async Task<List<Video>> GetByLessonAsync(DatabaseConnectionFactory connectionFactory, long lessonId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);

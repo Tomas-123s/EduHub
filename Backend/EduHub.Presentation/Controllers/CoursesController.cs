@@ -17,6 +17,7 @@ public class CoursesController : ControllerBase
     private readonly CourseService _courseService;
     private readonly CourseContentService _contentService;
     private readonly VideoService _videoService;
+    private readonly AssessmentSectionGateService _gateService;
     private readonly QuotaService _quotaService;
     private readonly ApiAccessHelper _accessHelper;
 
@@ -25,6 +26,7 @@ public class CoursesController : ControllerBase
         CourseService courseService,
         CourseContentService contentService,
         VideoService videoService,
+        AssessmentSectionGateService gateService,
         QuotaService quotaService,
         ApiAccessHelper accessHelper)
     {
@@ -32,6 +34,7 @@ public class CoursesController : ControllerBase
         _courseService = courseService;
         _contentService = contentService;
         _videoService = videoService;
+        _gateService = gateService;
         _quotaService = quotaService;
         _accessHelper = accessHelper;
     }
@@ -199,6 +202,21 @@ public class CoursesController : ControllerBase
         return Ok(await _contentService.GetSectionsAsync(_connectionFactory, courseId, cancellationToken));
     }
 
+    [HttpGet("{courseId:long}/section-access")]
+    public async Task<IActionResult> GetSectionAccess(long courseId, CancellationToken cancellationToken)
+    {
+        if (User.GetAccountType() == "Student")
+        {
+            return Ok(await _gateService.GetCourseAccessAsync(
+                _connectionFactory, courseId, User.GetPersonId(), cancellationToken));
+        }
+
+        List<CourseSection> sections = await _contentService.GetSectionsAsync(
+            _connectionFactory, courseId, cancellationToken);
+        return Ok(sections.Select(section => new CourseSectionAccess(
+            section.CourseSectionId, false, null, null, null, null)).ToList());
+    }
+
     [HttpPost("{courseId:long}/sections")]
     public async Task<IActionResult> AddSection(
         long courseId,
@@ -242,6 +260,11 @@ public class CoursesController : ControllerBase
     [HttpGet("sections/{courseSectionId:long}/lessons")]
     public async Task<ActionResult<List<Lesson>>> GetLessons(long courseSectionId, CancellationToken cancellationToken)
     {
+        if (User.GetAccountType() == "Student")
+        {
+            await _gateService.EnsureStudentCanAccessSectionAsync(
+                _connectionFactory, courseSectionId, User.GetPersonId(), cancellationToken);
+        }
         return Ok(await _contentService.GetLessonsAsync(_connectionFactory, courseSectionId, cancellationToken));
     }
 
@@ -433,6 +456,20 @@ public class CoursesController : ControllerBase
     [HttpGet("videos/{videoId:long}/can-play")]
     public async Task<IActionResult> CanPlayVideo(long videoId, CancellationToken cancellationToken)
     {
+        if (User.GetAccountType() == "Student")
+        {
+            Video? video = await Video.GetByIdAsync(_connectionFactory, videoId, cancellationToken: cancellationToken);
+            if (video is not null)
+            {
+                Lesson? lesson = await Lesson.GetByIdAsync(_connectionFactory, video.LessonId, cancellationToken: cancellationToken);
+                if (lesson is not null)
+                {
+                    await _gateService.EnsureStudentCanAccessSectionAsync(
+                        _connectionFactory, lesson.CourseSectionId, User.GetPersonId(), cancellationToken);
+                }
+            }
+        }
+
         bool allowed = await _videoService.CanPlayVideoAsync(
             _connectionFactory,
             User.GetPersonId(),
@@ -441,5 +478,31 @@ public class CoursesController : ControllerBase
             cancellationToken);
 
         return Ok(new { videoId, canPlay = allowed });
+    }
+
+    [HttpPost("videos/{videoId:long}/start")]
+    public async Task<IActionResult> StartVideo(long videoId, CancellationToken cancellationToken)
+    {
+        int? remainingStarts = await _videoService.StartVideoAsync(
+            _connectionFactory, User.GetPersonId(), videoId, cancellationToken);
+
+        if (remainingStarts is null)
+        {
+            return Conflict(new
+            {
+                error = "انتهت مرات مشاهدة هذا الفيديو. الحد الأقصى 3 مرات.",
+                videoId,
+                maximumStarts = VideoPlaybackAttempt.MaximumStarts,
+                remainingStarts = 0
+            });
+        }
+
+        return Ok(new
+        {
+            videoId,
+            started = true,
+            maximumStarts = VideoPlaybackAttempt.MaximumStarts,
+            remainingStarts
+        });
     }
 }

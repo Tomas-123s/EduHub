@@ -11,11 +11,16 @@ namespace EduHub.Business;
 public class AssessmentAttemptService
 {
     private readonly AuthorizationService _authorizationService;
+    private readonly AssessmentSectionGateService _gateService;
 
-    public AssessmentAttemptService(AuthorizationService authorizationService)
+    public AssessmentAttemptService(
+        AuthorizationService authorizationService,
+        AssessmentSectionGateService gateService)
     {
         ArgumentNullException.ThrowIfNull(authorizationService);
+        ArgumentNullException.ThrowIfNull(gateService);
         _authorizationService = authorizationService;
+        _gateService = gateService;
     }
 
     /// <summary>
@@ -79,25 +84,59 @@ public class AssessmentAttemptService
             throw new InvalidOperationException("The enrollment does not belong to an Active student member.");
         }
 
-        bool alreadyAttempted = (await AssessmentAttempt.GetAllAsync(connectionFactory, cancellationToken: cancellationToken)).Any(attempt =>
-            attempt.AssessmentId == assessmentId &&
-            attempt.CourseEnrollmentId == courseEnrollmentId);
-        if (alreadyAttempted)
+        List<AssessmentAttempt> existingAttempts = await AssessmentAttempt.GetByAssessmentAndEnrollmentAsync(
+            connectionFactory, assessmentId, courseEnrollmentId, cancellationToken);
+        AssessmentSectionGate? gate = await _gateService.GetByAssessmentIdAsync(
+            connectionFactory, assessmentId, cancellationToken);
+
+        if (gate is null && existingAttempts.Count > 0)
         {
             throw new InvalidOperationException("This enrollment has already started its attempt for the assessment.");
         }
 
-        return await AssessmentAttempt.InsertAsync(
-            connectionFactory,
-            new AssessmentAttempt
+        if (existingAttempts.Any(attempt => attempt.Status == "InProgress"))
+        {
+            throw new InvalidOperationException("Finish the current attempt before starting another one.");
+        }
+
+        if (gate is not null)
+        {
+            bool hasPassed = existingAttempts.Any(attempt =>
+                attempt.GradingStatus == "Complete" &&
+                attempt.TotalMarks is > 0 &&
+                (attempt.EarnedMarks ?? 0m) * 100m / attempt.TotalMarks.Value >= gate.RequiredScorePercentage);
+            if (hasPassed)
             {
-                AssessmentId = assessmentId,
-                CourseEnrollmentId = courseEnrollmentId,
-                AttemptNumber = 1,
-                StartedAt = now,
-                Status = "InProgress",
-                GradingStatus = "NotStarted"
-            }, cancellationToken: cancellationToken);
+                throw new InvalidOperationException("This exam has already been passed and its section is unlocked.");
+            }
+        }
+
+        int nextAttemptNumber = existingAttempts.Count == 0
+            ? 1
+            : existingAttempts.Max(attempt => (int)attempt.AttemptNumber) + 1;
+        if (nextAttemptNumber > byte.MaxValue)
+        {
+            throw new InvalidOperationException("The maximum number of attempts for this exam has been reached.");
+        }
+
+        try
+        {
+            return await AssessmentAttempt.InsertAsync(
+                connectionFactory,
+                new AssessmentAttempt
+                {
+                    AssessmentId = assessmentId,
+                    CourseEnrollmentId = courseEnrollmentId,
+                    AttemptNumber = (byte)nextAttemptNumber,
+                    StartedAt = now,
+                    Status = "InProgress",
+                    GradingStatus = "NotStarted"
+                }, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (SqlErrorHelper.IsUniqueViolation(exception))
+        {
+            throw new InvalidOperationException("Another attempt was started at the same time. Refresh and try again.", exception);
+        }
     }
 
     /// <summary>

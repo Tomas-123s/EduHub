@@ -4,6 +4,7 @@ import { apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import type {
+  AssessmentSectionGate,
   AssessmentAttempt,
   AssessmentQuestion,
   AssessmentQuestionOption,
@@ -18,13 +19,18 @@ export function StudentAssessmentPage() {
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
   const [optionsByQ, setOptionsByQ] = useState<Record<number, AssessmentQuestionOption[]>>({});
   const [result, setResult] = useState<AssessmentAttempt | null>(null);
+  const [sectionGate, setSectionGate] = useState<AssessmentSectionGate | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
     if (!numericId) return;
-    apiRequest<AssessmentQuestion[]>(`/api/assessments/${numericId}/questions`)
-      .then(async (qs) => {
+    Promise.all([
+      apiRequest<AssessmentQuestion[]>(`/api/assessments/${numericId}/questions`),
+      apiRequest<AssessmentSectionGate | null>(`/api/assessments/${numericId}/section-gate`),
+    ])
+      .then(async ([qs, gate]) => {
+        setSectionGate(gate);
         setQuestions(qs);
         const map: Record<number, AssessmentQuestionOption[]> = {};
         await Promise.all(
@@ -38,7 +44,10 @@ export function StudentAssessmentPage() {
         );
         setOptionsByQ(map);
       })
-      .catch(() => setQuestions([]));
+      .catch(() => {
+        setQuestions([]);
+        setSectionGate(null);
+      });
   }, [numericId]);
 
   async function handleStart() {
@@ -211,6 +220,37 @@ export function StudentAssessmentPage() {
           <p className="text-sm text-slate-700">
             الدرجة: {result.totalEarnedMarks ?? 0} / {result.totalMaximumMarks ?? 0}
           </p>
+          {sectionGate && result.totalMaximumMarks && result.totalMaximumMarks > 0 && (
+            <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm">
+              {result.gradingStatus !== 'Complete' ? (
+                <p className="text-blue-900">الامتحان يحتاج تصحيحًا يدويًا قبل اعتماد النتيجة وفتح القسم.</p>
+              ) : (() => {
+                const percentage = ((result.totalEarnedMarks ?? 0) / result.totalMaximumMarks!) * 100;
+                const passed = percentage >= sectionGate.requiredScorePercentage;
+                return (
+                  <div className={passed ? 'text-emerald-800' : 'text-blue-900'}>
+                    <p className="font-bold">
+                      نتيجتك {percentage.toFixed(1)}%، والمطلوب {sectionGate.requiredScorePercentage}%.
+                      {passed ? ` تم فتح قسم «${sectionGate.courseSectionTitle}».` : ' القسم ما زال مقفولًا.'}
+                    </p>
+                    {!passed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResult(null);
+                          setAttemptId(null);
+                          void handleStart();
+                        }}
+                        className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                      >
+                        أعد الامتحان
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
     </div>

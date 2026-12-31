@@ -43,3 +43,5 @@ public record SaveAnswerRequest(
     string? EssayText = null);
 
 public record GradeEssayAnswerRequest(decimal EarnedMarks, string? Feedback = null);
+
+public record SetAssessmentSectionGateRequest(long CourseSectionId, decimal RequiredScorePercentage);

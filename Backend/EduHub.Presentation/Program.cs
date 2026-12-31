@@ -72,6 +72,7 @@ builder.Services.AddSingleton<PaymobWebhookVerifier>();
 builder.Services.AddScoped<CoursePaymentService>();
 builder.Services.AddScoped<PreservationService>();
 builder.Services.AddScoped<AssessmentService>();
+builder.Services.AddScoped<AssessmentSectionGateService>();
 builder.Services.AddScoped<AssessmentQuestionService>();
 builder.Services.AddScoped<AssessmentAttemptService>();
 builder.Services.AddScoped<TeacherPostService>();

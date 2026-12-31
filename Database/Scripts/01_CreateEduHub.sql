@@ -807,6 +807,19 @@ CREATE TABLE dbo.Assessments
     CONSTRAINT CK_Assessments_Reveal CHECK (CorrectAnswersRevealedAt IS NULL OR (ClosedAt IS NOT NULL AND CorrectAnswersRevealedByPersonId IS NOT NULL))
 );
 
+CREATE TABLE dbo.AssessmentSectionGates
+(
+    AssessmentId BIGINT NOT NULL CONSTRAINT PK_AssessmentSectionGates PRIMARY KEY,
+    CourseSectionId BIGINT NOT NULL,
+    RequiredScorePercentage DECIMAL(5,2) NOT NULL,
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_AssessmentSectionGates_CreatedAt DEFAULT SYSUTCDATETIME(),
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_AssessmentSectionGates_UpdatedAt DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT UQ_AssessmentSectionGates_CourseSection UNIQUE (CourseSectionId),
+    CONSTRAINT FK_AssessmentSectionGates_Assessments FOREIGN KEY (AssessmentId) REFERENCES dbo.Assessments(AssessmentId),
+    CONSTRAINT FK_AssessmentSectionGates_CourseSections FOREIGN KEY (CourseSectionId) REFERENCES dbo.CourseSections(CourseSectionId),
+    CONSTRAINT CK_AssessmentSectionGates_Percentage CHECK (RequiredScorePercentage BETWEEN 0 AND 100)
+);
+
 CREATE TABLE dbo.AssessmentQuestions
 (
     AssessmentQuestionId BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AssessmentQuestions PRIMARY KEY,
@@ -869,10 +882,10 @@ CREATE TABLE dbo.AssessmentAttempts
     TotalMarks DECIMAL(8,2) NULL,
     EarnedMarks DECIMAL(8,2) NULL,
     GradingStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_AssessmentAttempts_GradingStatus DEFAULT N'NotStarted',
-    CONSTRAINT UQ_AssessmentAttempts_OneAttempt UNIQUE (AssessmentId, CourseEnrollmentId),
+    CONSTRAINT UQ_AssessmentAttempts_AttemptNumber UNIQUE (AssessmentId, CourseEnrollmentId, AttemptNumber),
     CONSTRAINT FK_AssessmentAttempts_Assessments FOREIGN KEY (AssessmentId) REFERENCES dbo.Assessments(AssessmentId),
     CONSTRAINT FK_AssessmentAttempts_Enrollments FOREIGN KEY (CourseEnrollmentId) REFERENCES dbo.CourseEnrollments(CourseEnrollmentId),
-    CONSTRAINT CK_AssessmentAttempts_Number CHECK (AttemptNumber = 1),
+    CONSTRAINT CK_AssessmentAttempts_Number CHECK (AttemptNumber >= 1),
     CONSTRAINT CK_AssessmentAttempts_Status CHECK (Status IN (N'InProgress', N'Submitted', N'Graded', N'Expired')),
     CONSTRAINT CK_AssessmentAttempts_Grading CHECK (GradingStatus IN (N'NotStarted', N'PartiallyGraded', N'Complete')),
     CONSTRAINT CK_AssessmentAttempts_Marks CHECK ((TotalMarks IS NULL OR TotalMarks >= 0) AND (EarnedMarks IS NULL OR EarnedMarks >= 0) AND (TotalMarks IS NULL OR EarnedMarks IS NULL OR EarnedMarks <= TotalMarks))

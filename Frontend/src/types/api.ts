@@ -197,6 +197,23 @@ export interface CourseSection {
   sortOrder: number;
 }
 
+export interface CourseSectionAccess {
+  courseSectionId: number;
+  isLocked: boolean;
+  requiredAssessmentId: number | null;
+  requiredAssessmentTitle: string | null;
+  requiredScorePercentage: number | null;
+  currentBestScorePercentage: number | null;
+}
+
+export interface AssessmentSectionGate {
+  assessmentId: number;
+  courseSectionId: number;
+  requiredScorePercentage: number;
+  assessmentTitle: string | null;
+  courseSectionTitle: string | null;
+}
+
 export interface Lesson {
   lessonId: number;
   courseSectionId: number;

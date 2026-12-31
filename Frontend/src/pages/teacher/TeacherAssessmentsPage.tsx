@@ -7,6 +7,7 @@ import type {
   Assessment,
   AssessmentQuestion,
   AssessmentQuestionOption,
+  AssessmentSectionGate,
   Course,
   CourseSection,
   Lesson,
@@ -35,6 +36,10 @@ export function TeacherAssessmentsPage() {
   const [showCourseSuggestions, setShowCourseSuggestions] = useState(false);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
+  const [selectedGate, setSelectedGate] = useState<AssessmentSectionGate | null>(null);
+  const [gateTargetSectionId, setGateTargetSectionId] = useState('');
+  const [gateRequiredPercent, setGateRequiredPercent] = useState('50');
+  const [gateSaving, setGateSaving] = useState(false);
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
 
   const [title, setTitle] = useState('');
@@ -178,7 +183,13 @@ export function TeacherAssessmentsPage() {
   async function handleSelectAssessment(id: number) {
     setSelectedAssessmentId(id);
     try {
-      const q = await apiRequest<AssessmentQuestion[]>(`/api/assessments/${id}/questions`);
+      const [q, gate] = await Promise.all([
+        apiRequest<AssessmentQuestion[]>(`/api/assessments/${id}/questions`),
+        apiRequest<AssessmentSectionGate | null>(`/api/assessments/${id}/section-gate`),
+      ]);
+      setSelectedGate(gate);
+      setGateTargetSectionId(gate ? String(gate.courseSectionId) : '');
+      setGateRequiredPercent(gate ? String(gate.requiredScorePercentage) : '50');
       setQuestions(q);
       const map: Record<number, AssessmentQuestionOption[]> = {};
       await Promise.all(
@@ -196,8 +207,50 @@ export function TeacherAssessmentsPage() {
       );
       setOptionsByQuestion(map);
     } catch {
+      setSelectedGate(null);
+      setGateTargetSectionId('');
       setQuestions([]);
       setOptionsByQuestion({});
+    }
+  }
+
+  async function handleSaveGate() {
+    if (!selectedAssessmentId || !gateTargetSectionId) return;
+    setGateSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/assessments/${selectedAssessmentId}/section-gate`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          courseSectionId: Number(gateTargetSectionId),
+          requiredScorePercentage: Number(gateRequiredPercent),
+        }),
+      });
+      setSuccess('تم حفظ شرط فتح القسم.');
+      await handleSelectAssessment(selectedAssessmentId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر حفظ شرط فتح القسم.');
+    } finally {
+      setGateSaving(false);
+    }
+  }
+
+  async function handleRemoveGate() {
+    if (!selectedAssessmentId) return;
+    setGateSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/api/assessments/${selectedAssessmentId}/section-gate`, { method: 'DELETE' });
+      setSelectedGate(null);
+      setGateTargetSectionId('');
+      setGateRequiredPercent('50');
+      setSuccess('تم إلغاء شرط فتح القسم.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر إلغاء شرط فتح القسم.');
+    } finally {
+      setGateSaving(false);
     }
   }
 
@@ -454,6 +507,17 @@ export function TeacherAssessmentsPage() {
     }
   }
 
+  const selectedAssessment = assessments.find((item) => item.assessmentId === selectedAssessmentId);
+  const assessmentSectionId = selectedAssessment?.lessonId
+    ? courseSections.find((section) =>
+        (lessonsBySection[section.courseSectionId] ?? []).some((lesson) => lesson.lessonId === selectedAssessment.lessonId),
+      )?.courseSectionId
+    : selectedAssessment?.courseSectionId ?? null;
+  const assessmentSectionOrder = courseSections.find((section) => section.courseSectionId === assessmentSectionId)?.sortOrder;
+  const gateTargetSections = courseSections.filter((section) =>
+    assessmentSectionOrder === undefined || section.sortOrder > assessmentSectionOrder,
+  );
+
   return (
     <div className="space-y-6">
       <AlertBanner type="error" message={error} />
@@ -613,6 +677,66 @@ export function TeacherAssessmentsPage() {
           <h3 className="text-base font-extrabold text-slate-900">
             أسئلة التقييم #{selectedAssessmentId}
           </h3>
+          <section className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 space-y-3">
+            <div>
+              <h4 className="text-sm font-extrabold text-slate-900">شرط فتح قسم بعد هذا الامتحان</h4>
+              <p className="mt-1 text-xs leading-5 text-slate-600">اختار قسمًا لاحقًا وحدد أقل نسبة نجاح. الطالب يقدر يعيد هذا الامتحان لحد ما يحقق النسبة المطلوبة.</p>
+            </div>
+            {selectedAssessment?.assessmentType !== 'Exam' ? (
+              <p className="text-xs font-bold text-amber-800">شرط فتح الأقسام متاح للامتحانات فقط.</p>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_150px_auto] sm:items-end">
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    القسم المقفول
+                    <select
+                      value={gateTargetSectionId}
+                      onChange={(event) => setGateTargetSectionId(event.target.value)}
+                      className="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">اختار القسم</option>
+                      {gateTargetSections.map((section) => (
+                        <option key={section.courseSectionId} value={String(section.courseSectionId)}>
+                          {section.sortOrder}. {section.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    نسبة النجاح المطلوبة
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="1"
+                        required
+                        value={gateRequiredPercent}
+                        onChange={(event) => setGateRequiredPercent(event.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 pl-8 text-sm"
+                      />
+                      <span className="absolute left-3 top-2.5 text-slate-400">%</span>
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveGate()}
+                    disabled={gateSaving || !gateTargetSectionId || gateTargetSections.length === 0}
+                    className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {gateSaving ? 'جارٍ الحفظ...' : selectedGate ? 'تحديث الشرط' : 'قفل القسم'}
+                  </button>
+                </div>
+                {selectedGate && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-white px-3 py-2 text-xs">
+                    <span className="font-bold text-blue-900">{selectedGate.courseSectionTitle} يفتح بعد {selectedGate.requiredScorePercentage}% في «{selectedGate.assessmentTitle}»</span>
+                    <button type="button" onClick={() => void handleRemoveGate()} disabled={gateSaving} className="font-bold text-rose-600 hover:underline disabled:opacity-50">إلغاء القفل</button>
+                  </div>
+                )}
+                {gateTargetSections.length === 0 && <p className="text-[11px] text-slate-500">لا يوجد قسم لاحق يمكن ربطه بهذا الامتحان.</p>}
+              </>
+            )}
+          </section>
           <form onSubmit={handleAddQuestion} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
               type="text"

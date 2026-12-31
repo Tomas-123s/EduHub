@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, ClipboardCheck, GraduationCap, Loader2, MessageSquare, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, ClipboardCheck, GraduationCap, Loader2, LockKeyhole, MessageSquare, Star } from 'lucide-react';
 import { API_BASE_URL, apiRequest, ApiError } from '../../api/client';
 import { AlertBanner } from '../../components/AlertBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import type {
   Assessment,
+  CourseSectionAccess,
   Course,
   CourseEnrollment,
   CourseSection,
@@ -43,6 +44,7 @@ export function StudentSpaceDetailPage() {
   const [contentLoading, setContentLoading] = useState(false);
   const [sections, setSections] = useState<CourseSection[]>([]);
   const [lessonsBySection, setLessonsBySection] = useState<Record<number, Lesson[]>>({});
+  const [sectionAccessById, setSectionAccessById] = useState<Record<number, CourseSectionAccess>>({});
   const [assessments, setAssessments] = useState<Assessment[]>([]);
 
   const loadData = useCallback(async () => {
@@ -133,18 +135,21 @@ export function StudentSpaceDetailPage() {
     setContentLoading(true);
     setError('');
     try {
-      const [sec, assessPage] = await Promise.all([
+      const [sec, assessPage, accessList] = await Promise.all([
         apiRequest<CourseSection[]>(`/api/courses/${course.courseId}/sections`),
         apiRequest<PagedResult<Assessment>>(
           `/api/courses/${course.courseId}/assessments?pageNumber=1&pageSize=50`,
         ),
+        apiRequest<CourseSectionAccess[]>(`/api/courses/${course.courseId}/section-access`),
       ]);
       setSections(sec);
+      const accessMap = Object.fromEntries(accessList.map((item) => [item.courseSectionId, item]));
+      setSectionAccessById(accessMap);
       setAssessments(assessPage.items.filter((a) => a.isPublished));
 
       const map: Record<number, Lesson[]> = {};
       await Promise.all(
-        sec.map(async (s) => {
+        sec.filter((section) => !accessMap[section.courseSectionId]?.isLocked).map(async (s) => {
           const l = await apiRequest<Lesson[]>(
             `/api/courses/sections/${s.courseSectionId}/lessons`,
           );
@@ -392,12 +397,26 @@ export function StudentSpaceDetailPage() {
                 const sectionAssessments = assessments.filter(
                   (a) => a.courseSectionId === s.courseSectionId && !a.lessonId,
                 );
+                const sectionAccess = sectionAccessById[s.courseSectionId];
                 return (
                   <div key={s.courseSectionId} className="rounded-xl border border-slate-200 p-4 space-y-2.5">
                     <div className="font-extrabold text-sm text-slate-900">
                       {s.sortOrder}. {s.title}
                     </div>
-                    {(lessonsBySection[s.courseSectionId] ?? []).length === 0 ? (
+                    {sectionAccess?.isLocked ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                        <div className="flex items-center gap-2 font-extrabold"><LockKeyhole className="h-4 w-4" /> هذا القسم مقفول</div>
+                        <p className="mt-1.5 leading-5">
+                          اجتز «{sectionAccess.requiredAssessmentTitle}» بنسبة {sectionAccess.requiredScorePercentage}% على الأقل لفتح القسم.
+                          {sectionAccess.currentBestScorePercentage !== null && ` أفضل نتيجة لك ${sectionAccess.currentBestScorePercentage.toFixed(1)}%.`}
+                        </p>
+                        {sectionAccess.requiredAssessmentId && (
+                          <Link to={`/student/assessments/${sectionAccess.requiredAssessmentId}`} className="mt-2 inline-flex rounded-lg bg-amber-700 px-3 py-1.5 font-bold text-white hover:bg-amber-800">
+                            اذهب للامتحان
+                          </Link>
+                        )}
+                      </div>
+                    ) : (lessonsBySection[s.courseSectionId] ?? []).length === 0 ? (
                       <p className="text-xs text-slate-500">لا توجد دروس منشورة في هذا القسم.</p>
                     ) : (
                       <ul className="space-y-2 text-xs text-slate-700">
@@ -431,7 +450,7 @@ export function StudentSpaceDetailPage() {
                         })}
                       </ul>
                     )}
-                    {sectionAssessments.map((a) => (
+                    {!sectionAccess?.isLocked && sectionAssessments.map((a) => (
                       <div
                         key={a.assessmentId}
                         className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs"

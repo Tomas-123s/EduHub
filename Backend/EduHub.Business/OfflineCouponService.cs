@@ -137,7 +137,9 @@ public class OfflineCouponService
         throw new UnauthorizedAccessException("Only the TeacherSpace owner or PlatformAdmin can manage these coupons.");
     }
 
-    private static string CreateCode() => Convert.ToHexString(RandomNumberGenerator.GetBytes(18));
+    private const string CouponCodeCharacters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    private static string CreateCode() => RandomNumberGenerator.GetString(CouponCodeCharacters, 12);
 
     private static byte[] Encrypt(byte[] plaintext)
     {

@@ -17,6 +17,7 @@ public class AssessmentsController : ControllerBase
     private readonly AssessmentService _assessmentService;
     private readonly AssessmentQuestionService _questionService;
     private readonly AssessmentAttemptService _attemptService;
+    private readonly AssessmentSectionGateService _gateService;
     private readonly ApiAccessHelper _accessHelper;
 
     public AssessmentsController(
@@ -24,12 +25,14 @@ public class AssessmentsController : ControllerBase
         AssessmentService assessmentService,
         AssessmentQuestionService questionService,
         AssessmentAttemptService attemptService,
+        AssessmentSectionGateService gateService,
         ApiAccessHelper accessHelper)
     {
         _connectionFactory = connectionFactory;
         _assessmentService = assessmentService;
         _questionService = questionService;
         _attemptService = attemptService;
+        _gateService = gateService;
         _accessHelper = accessHelper;
     }
 
@@ -108,6 +111,50 @@ public class AssessmentsController : ControllerBase
         return updated ? NoContent() : NotFound(new { error = "Assessment not found." });
     }
 
+    [HttpGet("{assessmentId:long}/section-gate")]
+    public async Task<ActionResult<AssessmentSectionGate?>> GetSectionGate(
+        long assessmentId,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetAccountType() == "Student")
+        {
+            await _gateService.EnsureStudentCanAccessAssessmentAsync(
+                _connectionFactory, assessmentId, User.GetPersonId(), cancellationToken);
+        }
+        else
+        {
+            await _accessHelper.EnsureAssessmentAccessAsync(
+                _connectionFactory, assessmentId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+        }
+        return Ok(await _gateService.GetByAssessmentIdAsync(_connectionFactory, assessmentId, cancellationToken));
+    }
+
+    [HttpPut("{assessmentId:long}/section-gate")]
+    public async Task<IActionResult> SetSectionGate(
+        long assessmentId,
+        [FromBody] SetAssessmentSectionGateRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureAssessmentAccessAsync(
+            _connectionFactory, assessmentId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+        await _gateService.SetGateAsync(
+            _connectionFactory,
+            assessmentId,
+            request.CourseSectionId,
+            request.RequiredScorePercentage,
+            cancellationToken);
+        return NoContent();
+    }
+
+    [HttpDelete("{assessmentId:long}/section-gate")]
+    public async Task<IActionResult> RemoveSectionGate(long assessmentId, CancellationToken cancellationToken)
+    {
+        await _accessHelper.EnsureAssessmentAccessAsync(
+            _connectionFactory, assessmentId, User.GetPersonId(), SpacePermissions.AssessmentsManage, cancellationToken);
+        bool removed = await _gateService.RemoveGateAsync(_connectionFactory, assessmentId, cancellationToken);
+        return removed ? NoContent() : NotFound(new { error = "This exam has no section unlock rule." });
+    }
+
     [HttpPut("{assessmentId:long}/published")]
     public async Task<IActionResult> SetPublished(
         long assessmentId,
@@ -145,6 +192,11 @@ public class AssessmentsController : ControllerBase
         long assessmentId,
         CancellationToken cancellationToken)
     {
+        if (User.GetAccountType() == "Student")
+        {
+            await _gateService.EnsureStudentCanAccessAssessmentAsync(
+                _connectionFactory, assessmentId, User.GetPersonId(), cancellationToken);
+        }
         return Ok(await _questionService.GetQuestionsAsync(_connectionFactory, assessmentId, cancellationToken));
     }
 
@@ -207,6 +259,14 @@ public class AssessmentsController : ControllerBase
         long assessmentQuestionId,
         CancellationToken cancellationToken)
     {
+        if (User.GetAccountType() == "Student")
+        {
+            AssessmentQuestion question = await AssessmentQuestion.GetByIdAsync(
+                _connectionFactory, assessmentQuestionId, cancellationToken)
+                ?? throw new KeyNotFoundException("Assessment question not found.");
+            await _gateService.EnsureStudentCanAccessAssessmentAsync(
+                _connectionFactory, question.AssessmentId, User.GetPersonId(), cancellationToken);
+        }
         return Ok(await _questionService.GetOptionsAsync(_connectionFactory, assessmentQuestionId, cancellationToken));
     }
 
@@ -324,6 +384,11 @@ public class AssessmentsController : ControllerBase
         [FromBody] StartAttemptRequest request,
         CancellationToken cancellationToken)
     {
+        if (User.GetAccountType() == "Student")
+        {
+            await _gateService.EnsureStudentCanAccessAssessmentAsync(
+                _connectionFactory, assessmentId, User.GetPersonId(), cancellationToken);
+        }
         await _accessHelper.EnsureEnrollmentOwnerSelfAsync(
             _connectionFactory, request.CourseEnrollmentId, User.GetPersonId(), cancellationToken);
 
