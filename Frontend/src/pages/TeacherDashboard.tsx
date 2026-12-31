@@ -23,6 +23,7 @@ import { TeacherPaymentsPage } from './teacher/TeacherPaymentsPage';
 import { TeacherAssessmentsPage } from './teacher/TeacherAssessmentsPage';
 import { TeacherUsageStatementsPage } from './teacher/TeacherUsageStatementsPage';
 import { TeacherOfflineCouponsPage } from './teacher/TeacherOfflineCouponsPage';
+import { StudentTrackingPage } from './StudentTrackingPage';
 import { API_BASE_URL, apiRequest, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { getStudyYearArabicName } from '../utils/studyYears';
@@ -47,6 +48,7 @@ const navItems: NavItem[] = [
   { label: 'الأعضاء والمساعدون', to: '/teacher/members', icon: <Users className="h-4 w-4" /> },
   { label: 'البوستات', to: '/teacher/posts', icon: <MessageSquare className="h-4 w-4" /> },
   { label: 'الحساب الشخصي', to: '/teacher/profile', icon: <User className="h-4 w-4" /> },
+  { label: 'متابعة الطلاب', to: '/teacher/students', icon: <Users className="h-4 w-4" /> },
 ];
 
 function useTeacherSpace() {
@@ -683,6 +685,7 @@ export function TeacherDashboard() {
         <Route path="offline-coupons" element={<TeacherOfflineCouponsPage space={space} />} />
         <Route path="assessments" element={<TeacherAssessmentsPage />} />
         <Route path="members" element={<TeacherMembersPage space={space} />} />
+        <Route path="students" element={<StudentTrackingPage teacherSpaceId={space?.teacherSpaceId} teacherView />} />
         <Route path="posts" element={<TeacherPostsPage space={space} loading={loading} />} />
         <Route path="profile" element={<ProfilePage />} />
       </Routes>

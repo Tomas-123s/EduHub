@@ -10,6 +10,7 @@ import {
   User,
   Wallet,
   GraduationCap,
+  Users,
 } from 'lucide-react';
 import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell, type NavItem } from '../components/AppShell';
@@ -21,6 +22,7 @@ import { AdminAcademicPage } from './admin/AdminAcademicPage';
 import { AdminUsageFeesPage } from './admin/AdminUsageFeesPage';
 import { AdminPreservationPage } from './admin/AdminPreservationPage';
 import { AdminMonitoringPage } from './admin/AdminMonitoringPage';
+import { StudentTrackingPage } from './StudentTrackingPage';
 import { API_BASE_URL, apiRequest } from '../api/client';
 import type { TeacherSpaceSummary } from '../types/api';
 
@@ -33,6 +35,7 @@ const navItems: NavItem[] = [
   { label: 'الأدوار والصلاحيات', to: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
   { label: 'المراقبة والأحداث', to: '/admin/monitoring', icon: <Activity className="h-4 w-4" /> },
   { label: 'الحساب الشخصي', to: '/admin/profile', icon: <User className="h-4 w-4" /> },
+  { label: 'الطلاب', to: '/admin/students', icon: <Users className="h-4 w-4" /> },
 ];
 
 function AdminOverview() {
@@ -108,6 +111,7 @@ export function AdminDashboard() {
         <Route index element={<AdminOverview />} />
         <Route path="spaces" element={<AdminSpacesPage />} />
         <Route path="spaces/:teacherSpaceId" element={<AdminSpaceDetailsPage />} />
+        <Route path="students" element={<StudentTrackingPage />} />
         <Route path="fees" element={<AdminUsageFeesPage />} />
         <Route path="preservation" element={<AdminPreservationPage />} />
         <Route path="academic" element={<AdminAcademicPage />} />

@@ -179,6 +179,57 @@ export interface TeacherSpaceAdminOverview {
   outstandingUsageStatementAmount: number;
 }
 
+export interface TrackedStudent {
+  personId: number;
+  fullName: string;
+  phone: string;
+  studyYear: string | null;
+  lastLesson: string | null;
+  lastVideoStartedAt: string | null;
+  onlineCourses: number;
+  offlineCourses: number;
+  teacherNames: string | null;
+}
+
+export interface StudentTrackingDetails {
+  student: TrackedStudent;
+  courses: Array<{
+    courseEnrollmentId: number;
+    courseId: number;
+    courseTitle: string;
+    mode: 'Online' | 'Offline';
+    status: string;
+    enrolledAt: string;
+  }>;
+  startedLessons: Array<{
+    courseId: number;
+    courseTitle: string;
+    sectionTitle: string;
+    lessonTitle: string;
+    starts: number;
+    lastStartedAt: string;
+  }>;
+  assessmentResults: Array<{
+    courseTitle: string;
+    assessmentTitle: string;
+    assessmentType: 'Exam' | 'Assignment';
+    attemptNumber: number;
+    submittedAt: string | null;
+    status: string;
+    earnedMarks: number | null;
+    totalMarks: number | null;
+    gradingStatus: string;
+  }>;
+  teachers: Array<{
+    teacherSpaceId: number;
+    teacherSpaceName: string;
+    teacherName: string;
+    teacherPhone: string;
+    membershipStatus: string;
+    joinedAt: string;
+  }>;
+}
+
 export interface TeacherUsageStatement {
   teacherUsageStatementId: number;
   teacherSpaceIdSnapshot: number;

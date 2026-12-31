@@ -49,6 +49,7 @@ builder.Services.AddScoped<StudentPromotionService>();
 builder.Services.AddScoped<TeacherSpaceService>();
 builder.Services.AddScoped<TeacherTeachingProfileService>();
 builder.Services.AddScoped<SpaceMembershipService>();
+builder.Services.AddScoped<StudentTrackingService>();
 builder.Services.AddScoped<SpaceBlockingService>();
 builder.Services.AddScoped<TeacherPlanService>();
 builder.Services.AddScoped<TeacherPlanDiscountService>();
